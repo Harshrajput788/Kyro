@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 
 import { ApiError } from "../utils/ApiError.js";
 import { env } from "../config/env.js";
+import { Prisma } from "../generated/prisma/client.js";
 
 export const errorHandler: ErrorHandler = (err, c) => {
   if (err instanceof ApiError) {
@@ -16,6 +17,16 @@ export const errorHandler: ErrorHandler = (err, c) => {
     );
   }
 
+  if (
+    err instanceof Prisma.PrismaClientKnownRequestError &&
+    err.code === "P2002"
+  ) {
+    return c.json({
+      success: false,
+      message: "Email or username already exists"
+    }, 409);
+  }
+
   if (err instanceof HTTPException) {
     return c.json(
       {
@@ -26,7 +37,6 @@ export const errorHandler: ErrorHandler = (err, c) => {
     );
   }
 
-  console.error(err);
 
   return c.json(
     {

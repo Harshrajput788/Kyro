@@ -34,6 +34,7 @@ app.use(
     maxAge: 86400,
   })
 );
+
 app.route("api",router)
 app.onError(errorHandler);
 app.notFound((c) => {
