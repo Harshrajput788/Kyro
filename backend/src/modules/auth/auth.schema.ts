@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { boolean, z } from "zod";
 
 export const registerSchema = z.object({
   name: z
@@ -60,6 +60,21 @@ export const accessTokenSchema = z.object({
   exp: z.number().int().positive(),
 });
 
+export const refreshTokenSchema = z.object({
+    sub: z.string().regex(/^[1-9]\d*$/, "Invalid user ID"),
+
+    sid: z.uuid(),
+
+    jti: z.uuid(),
+
+    type: z.literal("refresh"),
+
+    iat: z.number().int().positive(),
+
+    exp: z.number().int().positive()
+}).strict();
+
+
 export const verifyEmailSchema = z.object({
   code: z
     .string()
@@ -100,6 +115,15 @@ export const resetPasswordSchema = z.object({
     }
 );
 
+export const refreshSessionSchema = z.object({
+    userId: z.number().int().positive(),
+    sid: z.uuid(),
+    jti: z.uuid(),
+    createdAt: z.number().int().positive(),
+    expiresAt: z.number().int().positive()
+}).strict();
+
+
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
@@ -109,6 +133,11 @@ export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type AccessTokenPayload = z.infer<
   typeof accessTokenSchema
 >;
+
+export type RefreshSession = z.infer<typeof refreshSessionSchema>;
+
+export type RefreshTokenPayload = z.infer<typeof refreshTokenSchema>;
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export type LoginInput = z.infer<typeof loginSchema>;

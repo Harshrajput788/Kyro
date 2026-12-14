@@ -22,7 +22,9 @@ export const authenticate = createMiddleware<AuthEnv>(
 
         try {
             payload = await verifyAccessToken(accessToken);
-        } catch {
+        } catch (error) {
+            console.error("Access token verification faild",error)
+
             throw new ApiError(401, "Invalid or expired access token");
         }
 

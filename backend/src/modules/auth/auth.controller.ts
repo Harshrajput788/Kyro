@@ -1,19 +1,21 @@
 import { prisma } from '../../config/db.js'
 import type { Context } from 'hono';
-import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema, verifyEmailSchema } from './auth.schema.js';
+import { forgotPasswordSchema, loginSchema, registerSchema, resetPasswordSchema, verifyEmailSchema, type RefreshTokenPayload } from './auth.schema.js';
 import bcrypt from "bcrypt"
-import { deleteCookie, setCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { ApiError } from '../../utils/ApiError.js';
 import type { AuthEnv } from './auth.middleware.js';
-import { generateAccessToken } from '../../utils/jwt.js';
+import { generateAccessToken, generateRefreshToken, verifyRefreshToken } from '../../utils/jwt.js';
 import { redis } from '../../config/redis.js';
-import { randomInt,createHmac } from 'node:crypto';
+import { randomInt, createHmac } from 'node:crypto';
 import { sendEmail } from '../../utils/sendEmail.js';
 import { verificationEmailTemplate } from '../../template/verificationEmail.js';
 import { env } from '../../config/env.js';
 import { emailVerifiedTemplate } from '../../template/emailVerified.js';
 import { forgotPasswordTemplate } from '../../template/forgotPassword.js';
 import { passwordChangedTemplate } from '../../template/passwordChanged.js';
+import { createSession, deleteSession, revokeAllSessions, rotateSession } from './auth.service.js';
+import { setAuthCookies } from '../../utils/authCookie.js';
 
 export const register = async (c: Context) => {
     const body = await c.req.json();
@@ -58,13 +60,16 @@ export const register = async (c: Context) => {
         newUser.isVerified
     );
 
-    setCookie(c, "accessToken", accessToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "Lax",
-        maxAge: 15 * 60,
-        path: "/"
-    });
+    const { refreshToken, sid, jti, expiresAt } = await generateRefreshToken(newUser.id);
+
+    await createSession(
+        newUser.id,
+        sid,
+        jti,
+        expiresAt
+    )
+
+    setAuthCookies(c, accessToken, refreshToken, expiresAt);
 
     return c.json({
         message: "New user created successfully",
@@ -107,13 +112,16 @@ export const login = async (c: Context) => {
         user.isVerified
     );
 
-    setCookie(c, "accessToken", accessToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "Lax",
-        maxAge: 15 * 60,
-        path: "/"
-    });
+    const { refreshToken, sid, jti, expiresAt } = await generateRefreshToken(user.id);
+
+    await createSession(
+        user.id,
+        sid,
+        jti,
+        expiresAt
+    );
+
+    setAuthCookies(c, accessToken, refreshToken, expiresAt);
 
     return c.json({
         success: true,
@@ -156,6 +164,70 @@ export const getMe = async (c: Context<AuthEnv>) => {
         user,
         message: "Get user successfully",
         success: true
+    }, 200)
+}
+
+export const refreshAccessToken = async (c: Context) => {
+    const refreshToken = getCookie(c, "refreshToken");
+
+    if (!refreshToken) {
+        throw new ApiError(401, "Refresh token is required");
+    }
+
+    let payload: RefreshTokenPayload;
+
+    try {
+        payload = await verifyRefreshToken(refreshToken);
+    } catch {
+        throw new ApiError(401, "Invalid or expired refresh token");
+    }
+
+    const userId = Number(payload.sub);
+
+    const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+            id: true,
+            role: true,
+            isVerified: true
+        }
+    });
+
+    if (!user) {
+        await deleteSession(payload.sid);
+
+        throw new ApiError(401, "User no longer exists");
+    }
+
+    const accessToken = await generateAccessToken(
+        user.id,
+        user.role,
+        user.isVerified
+    );
+
+    const newToken = await generateRefreshToken(
+        userId,
+        payload.sid
+    );
+
+    await rotateSession(
+        userId,
+        payload.sid,
+        payload.jti,
+        newToken.jti,
+        newToken.expiresAt
+    );
+
+    setAuthCookies(
+        c,
+        accessToken,
+        newToken.refreshToken,
+        newToken.expiresAt
+    )
+
+    return c.json({
+        success: true,
+        message: "Access token refreshed successfully",
     }, 200)
 }
 
@@ -233,9 +305,9 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
         where: { id },
         select: {
             id: true,
-            name:true,
+            name: true,
             email: true,
-            role:true,
+            role: true,
             isVerified: true
         }
     });
@@ -297,7 +369,7 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
 
     setCookie(c, "accessToken", accessToken, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: env.NODE_ENV === "production",
         sameSite: "Lax",
         maxAge: 15 * 60,
         path: "/"
@@ -306,7 +378,10 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
 
     return c.json({
         success: true,
-        message: "Email verified successfully"
+        message: "Email verified successfully",
+        data: {
+            isVerified: updatedUser.isVerified
+        }
     }, 200);
 };
 
@@ -353,26 +428,43 @@ export const sendForgotPassword = async (c: Context) => {
     const cooldownKey = `password:cooldown:${user.id}`;
     const attemptsKey = `password:attempts:${user.id}`;
 
-    const allowed = await redis.set(
+    const code = randomInt(100000, 1000000).toString();
+    const hashedCode = hashResetCode(user.id, code);
+
+    const status = await redis.eval(
+        `
+        local allowed = redis.call(
+            "SET", KEYS[1], ARGV[1], "EX", 60, "NX"
+        )
+
+        if not allowed then
+            return 0
+        end
+
+        redis.call("SET", KEYS[2], ARGV[1], "EX", 300)
+        redis.call("SET", KEYS[3], "0", "EX", 300)
+
+        return 1
+        `,
+        3,
         cooldownKey,
-        "1",
-        "EX",
-        60,
-        "NX"
+        otpKey,
+        attemptsKey,
+        hashedCode
     );
 
-    if (!allowed) {
+    if (status === 0) {
+        console.log("Password reset cooldown active");
+
         return c.json(response, 200);
     }
 
-    const code = randomInt(100000, 1000000).toString();
-
-    const hashedCode = hashResetCode(user.id, code);
-
-    await redis.multi()
-        .set(otpKey, hashedCode, "EX", 300)
-        .set(attemptsKey, "0", "EX", 300)
-        .exec();
+    if (status !== 1) {
+        throw new ApiError(
+            500,
+            "Failed to generate password reset code"
+        );
+    }
 
     try {
         await sendEmail({
@@ -380,8 +472,27 @@ export const sendForgotPassword = async (c: Context) => {
             subject: "Reset Your Password | Kyro",
             html: forgotPasswordTemplate(code)
         });
-    } catch (error) {
-        console.error("Failed to send password reset email:", error);
+    } catch {
+        console.error("Failed to send password reset email");
+
+        await redis.eval(
+            `
+            if redis.call("GET", KEYS[1]) == ARGV[1] then
+                redis.call("DEL", KEYS[1], KEYS[2])
+            end
+
+            if redis.call("GET", KEYS[3]) == ARGV[1] then
+                redis.call("DEL", KEYS[3])
+            end
+
+            return 1
+            `,
+            3,
+            otpKey,
+            attemptsKey,
+            cooldownKey,
+            hashedCode
+        );
     }
 
     return c.json(response, 200);
@@ -413,14 +524,19 @@ export const changePassword = async (c: Context) => {
     });
 
     if (!user || !user.isVerified) {
-        throw new ApiError(400, "Invalid or expired reset code");
+        throw new ApiError(
+            400,
+            "Invalid or expired reset code"
+        );
     }
 
     const otpKey = `password:reset:${user.id}`;
     const attemptsKey = `password:attempts:${user.id}`;
+    const cooldownKey = `password:cooldown:${user.id}`;
 
     const hashedCode = hashResetCode(user.id, code);
 
+    // Check OTP and count incorrect attempts without consuming it.
     const status = await redis.eval(
         `
         local storedCode = redis.call("GET", KEYS[1])
@@ -439,6 +555,11 @@ export const changePassword = async (c: Context) => {
 
         if storedCode ~= ARGV[1] then
             local count = redis.call("INCR", KEYS[2])
+            local ttl = redis.call("PTTL", KEYS[1])
+
+            if ttl > 0 then
+                redis.call("PEXPIRE", KEYS[2], ttl)
+            end
 
             if count >= 5 then
                 redis.call("DEL", KEYS[1], KEYS[2])
@@ -447,8 +568,6 @@ export const changePassword = async (c: Context) => {
 
             return 0
         end
-
-        redis.call("DEL", KEYS[1], KEYS[2])
 
         return 1
         `,
@@ -486,6 +605,36 @@ export const changePassword = async (c: Context) => {
 
     const hashedPassword = await bcrypt.hash(password, 12);
 
+    const consumed = await redis.eval(
+        `
+        local storedCode = redis.call("GET", KEYS[1])
+
+        if not storedCode or storedCode ~= ARGV[1] then
+            return 0
+        end
+
+        redis.call("DEL", KEYS[1], KEYS[2])
+
+        if redis.call("GET", KEYS[3]) == ARGV[1] then
+            redis.call("DEL", KEYS[3])
+        end
+
+        return 1
+        `,
+        3,
+        otpKey,
+        attemptsKey,
+        cooldownKey,
+        hashedCode
+    );
+
+    if (consumed !== 1) {
+        throw new ApiError(
+            400,
+            "Invalid or expired reset code"
+        );
+    }
+
     await prisma.user.update({
         where: { id: user.id },
         data: {
@@ -493,16 +642,18 @@ export const changePassword = async (c: Context) => {
         }
     });
 
+    await revokeAllSessions(user.id);
+
+
     try {
         await sendEmail({
             to: user.email,
             subject: "Password Changed Successfully | Kyro",
             html: passwordChangedTemplate()
         });
-    } catch (error) {
+    } catch {
         console.error(
-            "Failed to send password confirmation email:",
-            error
+            "Failed to send password confirmation email"
         );
     }
 
@@ -513,9 +664,34 @@ export const changePassword = async (c: Context) => {
 };
 
 export const logout = async (c: Context) => {
+
+    const refreshToken = getCookie(c, "refreshToken");
+
+    if (refreshToken) {
+        let payload: RefreshTokenPayload | undefined;
+
+        try {
+            payload = await verifyRefreshToken(refreshToken)
+        } catch (error) {
+            // Invalid or expired token.
+            // Continue logout and clear cookies.
+        }
+
+        if (payload) {
+            await deleteSession(payload.sid);
+        }
+    }
+
     deleteCookie(c, "accessToken", {
         path: "/",
-        secure: process.env.NODE_ENV === "production",
+        secure: env.NODE_ENV === "production",
+        httpOnly: true,
+        sameSite: "Lax"
+    });
+
+    deleteCookie(c, "refreshToken", {
+        path: "/api/auth",
+        secure: env.NODE_ENV === "production",
         httpOnly: true,
         sameSite: "Lax"
     });
