@@ -16,21 +16,12 @@ import { forgotPasswordTemplate } from '../../template/forgotPassword.js';
 import { passwordChangedTemplate } from '../../template/passwordChanged.js';
 import { createSession, deleteSession, revokeAllSessions, rotateSession } from './auth.service.js';
 import { setAuthCookies } from '../../utils/authCookie.js';
+import { hashVerificationCode } from '../../utils/hashOtp.js';
+import { validateRequest } from '../../utils/validateRequest.js';
+import { invalidateUserCache } from '../../utils/invalidateUserCache.js';
 
 export const register = async (c: Context) => {
-    const body = await c.req.json();
-    const result = registerSchema.safeParse(body);
-
-
-    if (!result.success) {
-        throw new ApiError(
-            400,
-            "Invalid input",
-            result.error.issues
-        );
-    }
-
-    const { name, password, username, email } = result.data;
+    const {name,email,username,password} = await validateRequest(c,registerSchema)
 
 
     const hashPassword = await bcrypt.hash(password, 10);
@@ -80,14 +71,7 @@ export const register = async (c: Context) => {
 
 export const login = async (c: Context) => {
 
-    const body = await c.req.json();
-    const result = loginSchema.safeParse(body);
-
-    if (!result.success) {
-        throw new ApiError(400, "Invalid input", result.error.issues);
-    }
-
-    const { email, password } = result.data;
+   const {email,password} = await validateRequest(c,loginSchema)
 
     const user = await prisma.user.findUnique({
         where: { email }
@@ -141,10 +125,26 @@ export const getMe = async (c: Context<AuthEnv>) => {
     const payload = c.get("user");
     const id = Number(payload.sub);
 
+    const cacheKey = `cache:user:${id}`;
+
+    try {
+        const cachedUser = await redis.get(cacheKey);
+
+        if (cachedUser) {
+            c.header("X-Cache", "HIT");
+
+            return c.json({
+                user: JSON.parse(cachedUser),
+                message: "Get user successfully",
+                success: true
+            }, 200);
+        }
+    } catch (error) {
+        console.error("User cache read failed:", error);
+    }
+
     const user = await prisma.user.findUnique({
-        where: {
-            id,
-        },
+        where: { id },
         select: {
             id: true,
             name: true,
@@ -154,18 +154,31 @@ export const getMe = async (c: Context<AuthEnv>) => {
             isVerified: true,
             createdAt: true
         }
-    })
+    });
 
     if (!user) {
         throw new ApiError(401, "User no longer exists");
     }
 
+    try {
+        await redis.set(
+            cacheKey,
+            JSON.stringify(user),
+            "EX",
+            300
+        );
+    } catch (error) {
+        console.error("User cache write failed:", error);
+    }
+
+    c.header("X-Cache", "MISS");
+
     return c.json({
         user,
         message: "Get user successfully",
         success: true
-    }, 200)
-}
+    }, 200);
+};
 
 export const refreshAccessToken = async (c: Context) => {
     const refreshToken = getCookie(c, "refreshToken");
@@ -253,31 +266,85 @@ export const sendVerificationEmail = async (c: Context<AuthEnv>) => {
 
     const otpKey = `email:verification:${user.id}`;
     const cooldownKey = `email:cooldown:${user.id}`;
+    const attemptsKey = `email:attempts:${user.id}`;
 
-    const allowed = await redis.set(
-        cooldownKey,
-        "1",
-        "EX",
-        60,
-        "NX"
+    const code = randomInt(100000, 1000000).toString();
+
+    const hashedCode = hashVerificationCode(
+        String(user.id),
+        code
     );
 
-    if (!allowed) {
+    const status = Number(await redis.eval(
+        `
+        local allowed = redis.call(
+            "SET", KEYS[1], ARGV[1], "EX", 60, "NX"
+        )
+
+        if not allowed then
+            return 0
+        end
+
+        redis.call("SET", KEYS[2], ARGV[1], "EX", 300)
+        redis.call("SET", KEYS[3], "0", "EX", 300)
+
+        return 1
+        `,
+        3,
+        cooldownKey,
+        otpKey,
+        attemptsKey,
+        hashedCode
+    ));
+
+    if (status === 0) {
         throw new ApiError(
             429,
             "Please wait before requesting another verification code"
         );
     }
 
-    const code = randomInt(100000, 1000000).toString();
+    if (status !== 1) {
+        throw new ApiError(
+            500,
+            "Failed to generate verification code"
+        );
+    }
 
-    await redis.set(otpKey, code, "EX", 300);
+    try {
+        await sendEmail({
+            to: user.email,
+            subject: "Verify your email address | Kyro",
+            html: verificationEmailTemplate(code)
+        });
 
-    await sendEmail({
-        to: user.email,
-        subject: "Verify your email address | Kyro",
-        html: verificationEmailTemplate(code)
-    });
+    } catch (error) {
+        console.error("Failed to send verification email:", error);
+
+        await redis.eval(
+            `
+            if redis.call("GET", KEYS[1]) == ARGV[1] then
+                redis.call("DEL", KEYS[1], KEYS[2])
+            end
+
+            if redis.call("GET", KEYS[3]) == ARGV[1] then
+                redis.call("DEL", KEYS[3])
+            end
+
+            return 1
+            `,
+            3,
+            otpKey,
+            attemptsKey,
+            cooldownKey,
+            hashedCode
+        );
+
+        throw new ApiError(
+            502,
+            "Failed to send verification email. Please try again"
+        );
+    }
 
     return c.json({
         message: "Verification code sent successfully",
@@ -288,19 +355,8 @@ export const sendVerificationEmail = async (c: Context<AuthEnv>) => {
 export const verifyEmail = async (c: Context<AuthEnv>) => {
     const id = Number(c.get("user").sub);
 
-    const body = await c.req.json();
-    const result = verifyEmailSchema.safeParse(body);
-
-    if (!result.success) {
-        throw new ApiError(
-            400,
-            "Validation failed",
-            result.error.issues
-        );
-    }
-
-    const { code } = result.data;
-
+    const {code} = await validateRequest(c,verifyEmailSchema);
+    
     const user = await prisma.user.findUnique({
         where: { id },
         select: {
@@ -321,18 +377,76 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
     }
 
     const otpKey = `email:verification:${user.id}`;
+    const attemptsKey = `email:attempts:${user.id}`;
+    const cooldownKey = `email:cooldown:${user.id}`;
 
-    const verificationCode = await redis.get(otpKey);
+    const hashedCode = hashVerificationCode(
+        String(user.id),
+        code
+    );
 
-    if (!verificationCode) {
+    const status = Number(await redis.eval(
+        `
+        local storedCode = redis.call("GET", KEYS[1])
+
+        if not storedCode then
+            return 0
+        end
+
+        local attempts = tonumber(
+            redis.call("GET", KEYS[2]) or "0"
+        )
+
+        if attempts >= 5 then
+            redis.call("DEL", KEYS[1], KEYS[2])
+            return -1
+        end
+
+        if storedCode ~= ARGV[1] then
+
+            local count = redis.call("INCR", KEYS[2])
+            local ttl = redis.call("PTTL", KEYS[1])
+
+            if ttl > 0 then
+                redis.call("PEXPIRE", KEYS[2], ttl)
+            end
+
+            if count >= 5 then
+                redis.call("DEL", KEYS[1], KEYS[2])
+                return -1
+            end
+
+            return 0
+        end
+
+        -- Correct OTP: consume immediately
+        redis.call("DEL", KEYS[1], KEYS[2])
+
+        if redis.call("GET", KEYS[3]) == ARGV[1] then
+            redis.call("DEL", KEYS[3])
+        end
+
+        return 1
+        `,
+        3,
+        otpKey,
+        attemptsKey,
+        cooldownKey,
+        hashedCode
+    ));
+
+    if (status === -1) {
         throw new ApiError(
-            400,
-            "Verification code has expired or was not requested"
+            429,
+            "Too many incorrect attempts. Request a new code"
         );
     }
 
-    if (verificationCode !== code) {
-        throw new ApiError(400, "Invalid verification code");
+    if (status !== 1) {
+        throw new ApiError(
+            400,
+            "Invalid or expired verification code"
+        );
     }
 
     const updatedUser = await prisma.user.update({
@@ -349,17 +463,7 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
         }
     });
 
-    await redis.del(otpKey);
-
-    try {
-        await sendEmail({
-            to: user.email,
-            subject: "Email Verified Successfully | Kyro",
-            html: emailVerifiedTemplate(user.name)
-        });
-    } catch (error) {
-        console.error("Failed to send confirmation email:", error);
-    }
+    await invalidateUserCache(updatedUser.id)
 
     const accessToken = await generateAccessToken(
         updatedUser.id,
@@ -375,6 +479,18 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
         path: "/"
     });
 
+    try {
+        await sendEmail({
+            to: updatedUser.email,
+            subject: "Email Verified Successfully | Kyro",
+            html: emailVerifiedTemplate(updatedUser.name)
+        });
+    } catch (error) {
+        console.error(
+            "Failed to send confirmation email:",
+            error
+        );
+    }
 
     return c.json({
         success: true,
@@ -392,19 +508,7 @@ const hashResetCode = (userId: number, code: string) => {
 };
 
 export const sendForgotPassword = async (c: Context) => {
-    const body = await c.req.json();
-
-    const result = forgotPasswordSchema.safeParse(body);
-
-    if (!result.success) {
-        throw new ApiError(
-            400,
-            "Validation failed",
-            result.error.issues
-        );
-    }
-
-    const { email } = result.data;
+    const {email} = await validateRequest(c,forgotPasswordSchema);
 
     const response = {
         success: true,
@@ -499,20 +603,8 @@ export const sendForgotPassword = async (c: Context) => {
 };
 
 export const changePassword = async (c: Context) => {
-    const body = await c.req.json();
-
-    const result = resetPasswordSchema.safeParse(body);
-
-    if (!result.success) {
-        throw new ApiError(
-            400,
-            "Validation failed",
-            result.error.issues
-        );
-    }
-
-    const { email, code, password } = result.data;
-
+    const {email,code,password} = await validateRequest(c,resetPasswordSchema);
+    
     const user = await prisma.user.findUnique({
         where: { email },
         select: {

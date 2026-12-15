@@ -4,7 +4,9 @@ import { logger } from "hono/logger";
 import { secureHeaders } from "hono/secure-headers";
 import { errorHandler } from "./middleware/error.middleware.js";
 import { env } from "./config/env.js";
+import { csrfProtection } from "./middleware/csrf.middleware.js";
 import router from "./routes/index.js"
+import { originProtection } from "./middleware/origin.middleware.js";
 
 const app = new Hono()
 
@@ -34,6 +36,8 @@ app.use(
     maxAge: 86400,
   })
 );
+app.use("*",csrfProtection)
+app.use("*",originProtection);
 
 app.route("api",router)
 app.onError(errorHandler);

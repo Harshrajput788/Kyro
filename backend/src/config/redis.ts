@@ -10,10 +10,19 @@ export const redis = new Redis(
   }
 );
 
-redis.on("ready",() =>{
-    console.log("Redis connected successfully");
-})
 
-redis.on("error", (error:Error) => {
-  console.error("Redis error:", error.message);
+redis.on("connect", () => {
+    console.log("Redis connected");
+});
+
+redis.on("ready", () => {
+    console.log("Redis ready");
+});
+
+redis.on("error", (error) => {
+    console.error("Redis error:", error.message);
+});
+
+redis.on("reconnecting", () => {
+    console.warn("Redis reconnecting...");
 });

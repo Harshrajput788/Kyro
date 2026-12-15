@@ -26,6 +26,8 @@ const envSchema = z.object({
 
   JWT_REFRESH_EXPIRY: z.string().default("7d"),
 
+  EMAIL_VERIFICATION_SECRET:z.string().min(32),
+
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
 
   CLOUDINARY_API_KEY: z.string().optional(),
