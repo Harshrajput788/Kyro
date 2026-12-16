@@ -7,6 +7,7 @@ import type { AccessTokenPayload } from "./auth.schema.js";
 export type AuthEnv = {
     Variables: {
         user: AccessTokenPayload;
+        file:File;
     };
 };
 
