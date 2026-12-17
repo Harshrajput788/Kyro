@@ -8,3 +8,13 @@ enum Gender {
   FEMALE
   OTHER
 }
+
+enum BlogStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum BlogVisibility {
+  PUBLIC
+  PRIVATE
+}

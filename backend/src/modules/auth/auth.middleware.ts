@@ -8,6 +8,7 @@ export type AuthEnv = {
     Variables: {
         user: AccessTokenPayload;
         file:File;
+        blogId?:number;
     };
 };
 

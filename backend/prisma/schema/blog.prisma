@@ -1,0 +1,25 @@
+model Blog {
+  id                Int            @id @default(autoincrement())
+  authorId          Int            @unique
+  categoryId        Int            @unique
+  title             String
+  slug              String         @unique
+  content           String
+  description       String?
+  thumbnailUrl      String?
+  thumbnailPublicId String?
+  views             Int            @default(0)
+  status            BlogStatus     @default(DRAFT)
+  visibility        BlogVisibility @default(PUBLIC)
+  publishedAt       DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  isDeleted         Boolean        @default(false)
+  author            User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  category          Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  tags              BlogTag[]
+
+  @@index([authorId])
+  @@index([categoryId])
+  @@index([status, visibility, isDeleted, publishedAt])
+}
