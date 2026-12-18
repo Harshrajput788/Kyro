@@ -89,3 +89,79 @@ export const blogSlugSchema = z.object({
             "Invalid blog slug"
         )
 });
+
+const baseBlogQuerySchema = z.object({
+    search: z.string()
+        .trim()
+        .max(100, "Search query is too long")
+        .optional(),
+
+    category: z.string()
+        .trim()
+        .min(1)
+        .max(100)
+        .optional(),
+
+    tags: z.string()
+        .max(500)
+        .transform((value) => [
+            ...new Set(
+                value.split(",")
+                    .map((tag) => tag.trim().toLowerCase())
+                    .filter(Boolean)
+            )
+        ])
+        .pipe(
+            z.array(z.string().min(1).max(100))
+                .max(10, "Maximum 10 tags are allowed")
+        )
+        .optional(),
+
+    sort: z.enum([
+        "latest",
+        "oldest",
+        "popular"
+    ]).default("latest"),
+
+    page: z.coerce.number()
+        .int()
+        .min(1)
+        .max(1000)
+        .default(1),
+
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(50)
+        .default(10)
+}).strict();
+
+export const getBlogsQuerySchema = baseBlogQuerySchema;
+
+export const getMyBlogsQuerySchema = baseBlogQuerySchema.extend({
+    status: z.enum([
+        "DRAFT",
+        "PUBLISHED"
+    ]).optional(),
+
+    visibility: z.enum([
+        "PUBLIC",
+        "PRIVATE"
+    ]).optional()
+});
+
+export const getTrendingBlogsQuerySchema = z.object({
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(20)
+        .default(10)
+}).strict();
+
+export const getRelatedBlogsQuerySchema = z.object({
+    limit: z.coerce.number()
+        .int()
+        .min(1)
+        .max(20)
+        .default(5)
+}).strict();

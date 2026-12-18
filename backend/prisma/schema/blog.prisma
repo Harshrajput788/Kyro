@@ -19,7 +19,8 @@ model Blog {
   category          Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   tags              BlogTag[]
 
-  @@index([authorId])
+  @@index([authorId, isDeleted, updatedAt])
   @@index([categoryId])
   @@index([status, visibility, isDeleted, publishedAt])
+  @@index([status, visibility, isDeleted, views, publishedAt])
 }

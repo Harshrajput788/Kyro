@@ -1,4 +1,4 @@
-import { validateBlogsRelations } from "./blog.service.js";
+import { authorBlogSelect, buildBlogSort, buildCategoryFilter, buildTagFilter, privateBlogSelect, validateBlogsRelations } from "./blog.service.js";
 import { validateRequest } from "../../utils/validateRequest.js";
 import { generateSlug } from "../../utils/generateSlug.js";
 import { ApiError } from "../../utils/ApiError.js";
@@ -6,14 +6,24 @@ import { Prisma } from "../../generated/prisma/client.js"
 import { prisma } from "../../config/db.js"
 import type { Context } from "hono";
 import type { AuthEnv } from "../auth/auth.middleware.js";
-import { blogIdSchema, blogSlugSchema, createBlogSchema, updateBlogSchema } from "./blog.schema.js";
+import { blogIdSchema, blogSlugSchema, createBlogSchema, getMyBlogsQuerySchema, getRelatedBlogsQuerySchema, getTrendingBlogsQuerySchema, updateBlogSchema } from "./blog.schema.js";
 import { deleteFromCloudinary, uploadToCloudinary } from "../../utils/cloudinary.js";
 import { CLOUDINARY_FOLDERS } from "../../config/cloudinary.js";
 import { getCache, setCache } from "../../utils/cache.js";
 import {
     BLOG_CACHE_KEYS,
-    invalidateBlogCache
+    getBlogCacheVersion,
+    getBlogListingCacheKey,
+    getPublicBlogCache,
+    invalidateBlogCache,
+    invalidateBlogListings
 } from "./blog.cache.js";
+import { getBlogViewKey, reserveBlogView } from "./blogView.service.js"
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { getBlogsQuerySchema } from "./blog.schema.js";
+import { publicBlogSelect, publicBlogWhere, buildBlogSearchFilter } from "./blog.service.js";
+import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
+import { redis } from "../../config/redis.js";
 
 export const createBlog = async (c: Context<AuthEnv>): Promise<Response> => {
     const authorId = Number(c.get("user").sub);
@@ -60,6 +70,8 @@ export const createBlog = async (c: Context<AuthEnv>): Promise<Response> => {
                 }
             });
 
+            await invalidateBlogListings();
+
             return c.json({
                 success: true,
                 message: "Blog draft created successfully",
@@ -95,6 +107,16 @@ export const getBlog = async (c: Context): Promise<Response> => {
     const cachedBlog = await getCache(cacheKey);
 
     if (cachedBlog !== null) {
+        const publicBlog = await prisma.blog.findUnique({
+            where: { slug, ...publicBlogWhere },
+            select: { id: true }
+        });
+
+        if (!publicBlog) {
+            await invalidateBlogCache(slug);
+            throw new ApiError(404, "Blog not found");
+        }
+
         c.header("X-Cache", "HIT");
 
         return c.json({
@@ -105,6 +127,7 @@ export const getBlog = async (c: Context): Promise<Response> => {
     }
 
     const blog = await prisma.blog.findUnique({
+        relationLoadStrategy: "join",
         where: {
             slug,
             status: "PUBLISHED",
@@ -160,15 +183,462 @@ export const getBlog = async (c: Context): Promise<Response> => {
         throw new ApiError(404, "Blog not found");
     }
 
-    await setCache(cacheKey, blog, 300);
+    const blogData = {
+        ...blog,
+        tags: blog.tags.map(({ tag }) => tag)
+    };
 
+    await setCache(cacheKey, blogData, 300);
     c.header("X-Cache", "MISS");
 
     return c.json({
-        message: "Blog feteched successfully",
+        success: true,
+        message: "Blog fetched successfully",
+        data: blogData
+    }, 200);
+
+}
+
+export const getBlogs = async (c: Context<AuthEnv>): Promise<Response> => {
+    const result = getBlogsQuerySchema.safeParse(
+        c.req.query()
+    );
+
+    if (!result.success) {
+        throw new ApiError(400, "Invalid query parameters");
+    }
+
+    const version = await getBlogCacheVersion();
+
+    const cacheKey = version
+        ? getBlogListingCacheKey(
+            version,
+            "list",
+            result.data
+        )
+        : null;
+
+    if (cacheKey) {
+        const cached = await getPublicBlogCache(cacheKey);
+
+        if (cached) {
+            c.header("X-Cache", "HIT");
+            return c.json(cached, 200);
+        }
+    }
+
+    const { page, limit, search, category, tags, sort } = result.data;
+
+    const { skip, take } = getPagination({ page, limit });
+
+
+    const where: Prisma.BlogWhereInput = {
+        ...publicBlogWhere,
+        ...buildBlogSearchFilter(search),
+        ...buildCategoryFilter(category),
+        ...buildTagFilter(tags),
+
+    }
+
+    const [blogs, total] = await Promise.all([
+        prisma.blog.findMany({
+            relationLoadStrategy: "join",
+            where,
+            select: publicBlogSelect,
+            skip,
+            take,
+            orderBy: buildBlogSort(sort)
+        }),
+        prisma.blog.count({
+            where,
+        }),
+    ]);
+
+    const blogData = blogs.map((blog) => ({
+        ...blog,
+        tags: blog.tags.map(({ tag }) => tag)
+    }))
+
+
+    const response = {
+        success: true,
+        message: "Blogs fetched successfully",
+        data: blogData,
+        pagination: getPaginationMeta(page, limit, total)
+    };
+
+    if (cacheKey) {
+        await setCache(cacheKey, response, 120);
+    }
+
+    c.header("X-Cache", cacheKey ? "MISS" : "BYPASS");
+
+    return c.json(response, 200);
+}
+
+export const getBlogById = async (c: Context<AuthEnv>): Promise<Response> => {
+    const authorId = Number(c.get("user").sub);
+
+    const result = blogIdSchema.safeParse(c.req.param());
+
+    if (!result.success) {
+        throw new ApiError(400, "Invalid blog ID");
+    }
+
+    const { id } = result.data;
+
+    const blog = await prisma.blog.findUnique({
+        relationLoadStrategy: "join",
+
+        where: {
+            id,
+            authorId,
+            isDeleted: false
+        },
+
+        select: authorBlogSelect
+    });
+
+    if (!blog) {
+        throw new ApiError(404, "Blog not found");
+    }
+
+    const blogData = {
+        ...blog,
+        tags: blog.tags.map(({ tag }) => tag),
+        tagIds: blog.tags.map(({ tag }) => tag.id)
+    };
+
+    c.header("Cache-Control", "private, no-store");
+
+    return c.json({
+        success: true,
+        message: "Blog fetched successfully",
+        data: blogData
+    }, 200);
+
+}
+
+export const getMyBlogs = async (c: Context<AuthEnv>): Promise<Response> => {
+    const authorId = Number(c.get("user").sub);
+
+    const result = getMyBlogsQuerySchema.safeParse(
+        c.req.query()
+    )
+
+    if (!result.success) {
+        throw new ApiError(400, "Invalid query parameters");
+    }
+
+    const { page, limit, status, visibility, search, category, tags, sort } = result.data;
+
+    const { skip, take } = getPagination({ page, limit });
+
+    const where: Prisma.BlogWhereInput = {
+        authorId,
+        isDeleted: false,
+
+        ...(status !== undefined && { status }),
+        ...(visibility !== undefined && { visibility }),
+        ...buildBlogSearchFilter(search),
+        ...buildCategoryFilter(category),
+        ...buildTagFilter(tags)
+    }
+
+    const [blogs, total] = await Promise.all([
+        prisma.blog.findMany({
+            relationLoadStrategy: "join",
+            where,
+            select: privateBlogSelect,
+            skip,
+            take,
+
+            orderBy: buildBlogSort(sort, true)
+        }),
+        prisma.blog.count({
+            where,
+        })
+    ])
+
+
+    const blogData = blogs.map((blog) => ({
+        ...blog,
+        tags: blog.tags.map(({ tag }) => tag)
+    }));
+
+
+    c.header("Cache-Control", "private, no-store");
+
+    return c.json({
+        success: true,
+        message: "Your blogs fetched successfully",
+        data: blogData,
+
+        pagination: getPaginationMeta(page, limit, total)
+    }, 200);
+}
+
+export const getTreandingBlogs = async (c: Context<AuthEnv>): Promise<Response> => {
+    const result = getTrendingBlogsQuerySchema.safeParse(c.req.query());
+
+    if (!result.success) {
+        throw new ApiError(400, "Invalid query parameters");
+    }
+
+    const { limit } = result.data;
+
+    const sevenDaysAgo = new Date(
+        Date.now() - 7 * 24 * 60 * 60 * 1000
+    );
+
+    const version = await getBlogCacheVersion();
+
+    const cacheKey = version
+        ? getBlogListingCacheKey(
+            version,
+            "trending",
+            {limit}
+        )
+        : null;
+
+    if (cacheKey) {
+        const cached = await getPublicBlogCache(cacheKey);
+
+        if (cached) {
+            c.header("X-Cache", "HIT");
+            return c.json(cached, 200);
+        }
+    }
+
+    const blogs = await prisma.blog.findMany({
+        relationLoadStrategy: "join",
+
+        where: {
+            ...publicBlogWhere,
+            publishedAt: {
+                gte: sevenDaysAgo
+            }
+        },
+
+        select: publicBlogSelect,
+
+        take: limit,
+
+        orderBy: [
+            { views: "desc" },
+            { publishedAt: "desc" },
+            { id: "desc" }
+        ]
+    });
+
+    const blogData = blogs.map((blog) => ({
+        ...blog,
+        tags: blog.tags.map(({ tag }) => tag)
+    }));
+
+    const response = {
+        success: true,
+        message: "Trending blogs fetched successfully",
+        data: blogData
+    };
+
+    if (cacheKey) await setCache(cacheKey, response, 120);
+    c.header("X-Cache", cacheKey ? "MISS" : "BYPASS");
+    return c.json(response, 200);
+}
+
+export const getRelatedBlogs = async (c: Context<AuthEnv>): Promise<Response> => {
+
+    const slugResult = blogSlugSchema.safeParse(
+        c.req.param()
+    );
+
+    if (!slugResult.success) {
+        throw new ApiError(400, "Invalid blog slug");
+    }
+
+    const queryResult = getRelatedBlogsQuerySchema.safeParse(
+        c.req.query()
+    );
+
+    if (!queryResult.success) {
+        throw new ApiError(400, "Invalid query parameters");
+    }
+
+    const { slug } = slugResult.data;
+    const { limit } = queryResult.data;
+
+    const blog = await prisma.blog.findUnique({
+        relationLoadStrategy: "join",
+
+        where: {
+            slug,
+            ...publicBlogWhere
+        },
+
+        select: {
+            id: true,
+            categoryId: true,
+            tags: {
+                select: {
+                    tagId: true
+                }
+            }
+        }
+    });
+
+    if (!blog) {
+        throw new ApiError(404, "Blog not found");
+    }
+
+    const version = await getBlogCacheVersion();
+    const cacheKey = version
+        ? getBlogListingCacheKey(version, "related", { slug, limit })
+        : null;
+
+    if (cacheKey) {
+        const cached = await getPublicBlogCache(cacheKey);
+        if (cached) {
+            c.header("X-Cache", "HIT");
+            return c.json(cached, 200);
+        }
+    }
+
+    const tagIds = blog.tags.map(({ tagId }) => tagId);
+
+    const relatedBlogs = await prisma.blog.findMany({
+        relationLoadStrategy: "join",
+
+        where: {
+            ...publicBlogWhere,
+
+            id: {
+                not: blog.id
+            },
+
+            OR: [
+                {
+                    categoryId: blog.categoryId
+                },
+                {
+                    tags: {
+                        some: {
+                            tagId: {
+                                in: tagIds
+                            }
+                        }
+                    }
+                }
+            ]
+        },
+
+        select: publicBlogSelect,
+
+        take: limit,
+
+        orderBy: [
+            { views: "desc" },
+            { publishedAt: "desc" },
+            { id: "desc" }
+        ]
+    });
+
+    const blogData = relatedBlogs.map((blog) => ({
+        ...blog,
+        tags: blog.tags.map(({ tag }) => tag)
+    }));
+
+    const response = {
+        success: true,
+        message: "Related blogs fetched successfully",
+        data: blogData
+    };
+
+    if (cacheKey) await setCache(cacheKey, response, 300);
+    c.header("X-Cache", cacheKey ? "MISS" : "BYPASS");
+    return c.json(response, 200);
+};
+
+export const trackBlogView = async (c: Context<AuthEnv>): Promise<Response> => {
+    const result = blogSlugSchema.safeParse(c.req.param());
+
+    if (!result.success) {
+        throw new ApiError(400, "Invalid blog slug");
+    }
+
+    const { slug } = result.data;
+
+    const blog = await prisma.blog.findUnique({
+        where: {
+            slug,
+            ...publicBlogWhere
+        },
+        select: {
+            id: true,
+            views: true
+        }
+    });
+
+    if (!blog) {
+        throw new ApiError(404, "Blog not found");
+    }
+
+    const ip = getConnInfo(c).remote.address;
+
+    if (!ip) {
+        throw new ApiError(503, "Visitor identification unavailable");
+    }
+
+    const userAgent = c.req.header("User-Agent") ?? "unknown";
+
+    const visitorId = `${ip}:${userAgent}`;
+
+    const key = getBlogViewKey(blog.id, visitorId);
+
+    const isNewView = await reserveBlogView(key);
+
+    if (!isNewView) {
+        return c.json({
+            success: true,
+            message: "View already recorded",
+            data: {
+                counted: false,
+                views: blog.views
+            }
+        }, 200);
+    }
+
+    let updatedBlog;
+
+    try {
+        updatedBlog = await prisma.blog.update({
+            where: {
+                id: blog.id,
+                ...publicBlogWhere
+            },
+            data: {
+                views: {
+                    increment: 1
+                }
+            },
+            select: {
+                views: true
+            }
+        });
+    } catch (error) {
+        await redis.del(key).catch(console.error);
+
+        throw error;
+    }
+
+    await invalidateBlogCache(slug);
+
+    return c.json({
+        success: true,
+        message: "View recorded successfully",
         data: {
-            ...blog,
-            tags: blog.tags.map(({ tag }) => tag)
+            counted: true,
+            views: updatedBlog.views
         }
     }, 200);
 
@@ -240,7 +710,10 @@ export const updateBlog = async (c: Context<AuthEnv>): Promise<Response> => {
         }
     })
 
-    await invalidateBlogCache(blog.slug);
+    await Promise.all([
+        invalidateBlogCache(blog.slug),
+        invalidateBlogListings()
+    ]);
 
     return c.json({
         message: "Blog updated successfully",
@@ -278,7 +751,10 @@ export const deleteBlog = async (c: Context<AuthEnv>): Promise<Response> => {
         throw new ApiError(404, "Blog not found");
     }
 
-    await invalidateBlogCache(blog.slug);
+    await Promise.all([
+        invalidateBlogCache(blog.slug),
+        invalidateBlogListings()
+    ]);
 
     return c.json({
         message: "Blog deleted successfully"
@@ -343,7 +819,10 @@ export const publishBlog = async (c: Context<AuthEnv>): Promise<Response> => {
         throw new ApiError(404, "Blog not found");
     }
 
-    await invalidateBlogCache(blog.slug);
+    await Promise.all([
+        invalidateBlogCache(blog.slug),
+        invalidateBlogListings()
+    ]);
 
     return c.json({
         success: true,
@@ -395,7 +874,10 @@ export const unpublishBlog = async (c: Context<AuthEnv>): Promise<Response> => {
         throw new ApiError(409, "Blog is not published");
     }
 
-    await invalidateBlogCache(blog.slug);
+    await Promise.all([
+        invalidateBlogCache(blog.slug),
+        invalidateBlogListings()
+    ]);
 
     return c.json({
         success: true,
@@ -436,6 +918,8 @@ export const uploadBlogThumbnail = async (c: Context<AuthEnv>): Promise<Response
 
     const uploaded = await uploadToCloudinary(file, CLOUDINARY_FOLDERS.BLOG_THUMBNAIL);
 
+    let updatedSlug: string;
+
     try {
         const updated = await prisma.blog.updateManyAndReturn({
             where: {
@@ -459,7 +943,7 @@ export const uploadBlogThumbnail = async (c: Context<AuthEnv>): Promise<Response
             throw new ApiError(404, "Blog not found");
         }
 
-        await invalidateBlogCache(blog.slug);
+        updatedSlug = blog.slug;
     } catch (error) {
         try {
             await deleteFromCloudinary(uploaded.public_id);
@@ -469,6 +953,11 @@ export const uploadBlogThumbnail = async (c: Context<AuthEnv>): Promise<Response
 
         throw error;
     }
+
+    await Promise.all([
+        invalidateBlogCache(updatedSlug),
+        invalidateBlogListings()
+    ]);
 
     if (existingBlog.thumbnailPublicId) {
         try {
@@ -539,7 +1028,10 @@ export const deleteBlogThumbnail = async (c: Context<AuthEnv>): Promise<Response
         throw new ApiError(404, "Blog not found");
     }
 
-    await invalidateBlogCache(blog.slug);
+    await Promise.all([
+        invalidateBlogCache(blog.slug),
+        invalidateBlogListings(),
+    ]);
 
     try {
         await deleteFromCloudinary(
