@@ -223,6 +223,8 @@ export const uploadAvatar = async (
             console.error("Old avatar deletion failed:", error);
         }
     }
+    
+    await invalidateProfileCache(userId, profile.user.username);
 
     return c.json({
         success: true,
@@ -270,9 +272,16 @@ export const uploadCover = async (
                 coverPublic: uploadedImage.public_id
             },
             select: {
-                coverUrl: true
+                coverUrl: true,
+                user:{
+                    select:{
+                        username:true
+                    }
+                }
             }
         });
+
+        await invalidateProfileCache(userId, profile.user.username);
 
         return c.json({
             success: true,
@@ -301,7 +310,12 @@ export const deleteAvatar = async (
     const profile = await prisma.profile.findUnique({
         where: { userId },
         select: {
-            avatarPublicId: true
+            avatarPublicId: true,
+            user:{
+                select:{
+                    username:true
+                }
+            }
         }
     });
 
@@ -314,6 +328,13 @@ export const deleteAvatar = async (
         data: {
             avatarUrl: null,
             avatarPublicId: null
+        },
+        select:{
+            user:{
+                select:{
+                    username:true
+                }
+            }
         }
     });
 
@@ -322,6 +343,8 @@ export const deleteAvatar = async (
     } catch (error) {
         console.error("Avatar deletion failed:", error);
     }
+
+    await invalidateProfileCache(userId, profile.user.username);
 
     return c.json({
         success: true,
@@ -337,7 +360,12 @@ export const deleteCover = async (
     const profile = await prisma.profile.findUnique({
         where: { userId },
         select: {
-            coverPublic: true
+            coverPublic: true,
+            user:{
+                select:{
+                    username:true
+                }
+            }
         }
     });
 
@@ -358,6 +386,8 @@ export const deleteCover = async (
     } catch (error) {
         console.error("Cover deletion failed:", error);
     }
+
+    await invalidateProfileCache(userId, profile.user.username);
 
     return c.json({
         success: true,

@@ -1,21 +1,12 @@
-import { useEffect } from "react"
+import {BrowserRouter} from "react-router-dom";
+import AppRoutes from "./routes/AppRoutes";
 
 function App() {
-
-  const healthcheck = async () =>{
-    const res = await fetch("http://localhost:3000/api/health");
-    const data = await res.json();
-
-    console.log(data);
-  }
-
-  useEffect(() =>{
-     healthcheck();
-  },[])
-
-  return (
-    <div>App</div>
-  )
+    return (
+        <BrowserRouter>
+            <AppRoutes />
+        </BrowserRouter>
+    );
 }
 
-export default App
+export default App;

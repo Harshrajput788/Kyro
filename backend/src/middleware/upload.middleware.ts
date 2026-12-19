@@ -15,7 +15,7 @@ export const uploadImage = (maxSizeMB:number = 5) => {
         const allowedTypes = [
             "image/png",
             "image/jpeg",
-            "image/web",
+            "image/webp",
         ]
 
         if(!allowedTypes.includes(file.type)){
