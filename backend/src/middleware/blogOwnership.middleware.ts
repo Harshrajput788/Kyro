@@ -5,9 +5,9 @@ import { blogIdSchema } from "../modules/blog/blog.schema.js";
 import { prisma } from "../config/db.js";
 
 export const requireBlogOwnership = createMiddleware<AuthEnv>(async (c, next) => {
-    const user = c.get("user").sub
+    const authorId = Number(c.get("user").sub)
 
-    if (!user) {
+    if (!authorId) {
         throw new ApiError(401, "Authentication required");
     }
 
@@ -22,7 +22,7 @@ export const requireBlogOwnership = createMiddleware<AuthEnv>(async (c, next) =>
     const blog = await prisma.blog.findFirst({
         where: {
             id,
-            authorId: Number(user.sub),
+            authorId,
             isDeleted: false
         },
         select: {

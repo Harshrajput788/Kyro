@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createBlog, deleteBlog, deleteBlogThumbnail,getBlogById, getBlog,getBlogs, getMyBlogs, trackBlogView, publishBlog, unpublishBlog, updateBlog, uploadBlogThumbnail, getTreandingBlogs, getRelatedBlogs } from "./blog.controller.js";
+import { createBlog, deleteBlog, deleteBlogThumbnail,getBlogById, getBlog,getBlogs, getMyBlogs, trackBlogView, publishBlog, unpublishBlog, updateBlog, uploadBlogThumbnail, getTreandingBlogs, getRelatedBlogs, getMyBlogStats } from "./blog.controller.js";
 import { authenticate,type AuthEnv } from "../auth/auth.middleware.js";
 import { requiredVerified } from "../../middleware/verified.middleware.js";
 import { rateLimiting } from "../../middleware/rateLimiting.middleware.js";
@@ -13,6 +13,8 @@ const blog = new Hono<AuthEnv>();
 blog.get("/",rateLimiting({prefix:"get-blogs",maxRequest:60,windowsSec:60,type:"ip"}),getBlogs);
 
 blog.get("/me",authenticate,rateLimiting({prefix:"get-my-blogs",windowsSec:60,maxRequest:60,type:"user"}),getMyBlogs);
+
+blog.get("/me/stats",authenticate,rateLimiting({prefix:"get-blogs-state",maxRequest:60,windowsSec:60,type:"user"}),getMyBlogStats)
 
 blog.get("/me/:id",authenticate,rateLimiting({prefix:"get-my-blog",maxRequest:60,windowsSec:60,type:"user"}),getBlogById);
 

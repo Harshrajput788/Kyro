@@ -90,7 +90,7 @@ export default function BlogCard({
 
                             <p className="text-xs text-muted-foreground">
                                 {new Date(
-                                    blog.publishedAt
+                                    blog.createdAt
                                 ).toLocaleDateString()}
                             </p>
                         </div>

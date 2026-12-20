@@ -397,7 +397,7 @@ export const getTreandingBlogs = async (c: Context<AuthEnv>): Promise<Response> 
         ? getBlogListingCacheKey(
             version,
             "trending",
-            {limit}
+            { limit }
         )
         : null;
 
@@ -557,6 +557,44 @@ export const getRelatedBlogs = async (c: Context<AuthEnv>): Promise<Response> =>
     if (cacheKey) await setCache(cacheKey, response, 300);
     c.header("X-Cache", cacheKey ? "MISS" : "BYPASS");
     return c.json(response, 200);
+};
+
+export const getMyBlogStats = async (c: Context<AuthEnv>) => {
+    const user = c.get("user");
+    const authorId = Number(user.sub);
+
+    const where = {
+        authorId,
+        isDeleted: false,
+    };
+
+    const [totalBlogs, publishedBlogs, draftBlogs] = await Promise.all([
+        prisma.blog.count({ where }),
+
+        prisma.blog.count({
+            where: {
+                ...where,
+                status: "PUBLISHED",
+            },
+        }),
+
+        prisma.blog.count({
+            where: {
+                ...where,
+                status: "DRAFT",
+            },
+        }),
+    ]);
+
+    return c.json({
+        success: true,
+        message: "Blog statistics fetched successfully",
+        data: {
+            totalBlogs,
+            publishedBlogs,
+            draftBlogs,
+        },
+    });
 };
 
 export const trackBlogView = async (c: Context<AuthEnv>): Promise<Response> => {

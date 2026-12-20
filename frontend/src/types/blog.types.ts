@@ -24,8 +24,11 @@ export interface Blog {
     title: string;
     slug: string;
     description: string | null;
+    content:string;
     thumbnailUrl: string | null;
     views: number;
+    status:"PUBLISHED" | "DRAFT",
+    visibility:"PUBLIC"|"PRIVATE",
     publishedAt: string;
     createdAt: string;
     updatedAt: string;

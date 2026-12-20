@@ -4,13 +4,16 @@ import ProtectedRoute from "./ProtectedRoute";
 import GuestRoute from "./GuestRoute";
 import VerifiedRoute from "./VerifiedRoute";
 import UnverifiedRoute from "./UnverifiedRoute";
-import LogoutButton from "@/pages/auth/LogoutButton";
 
 import { LoginPage, RegisterPage, ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "@/pages/auth";
 import MainLayout from "@/components/layout/MainLayout";
 import HomePage from "@/pages/HomePage";
-import MyProfilePage from "@/components/profile/MyProfilePage";
-import PublicProfilePage from "@/components/profile/PublicProfilePage";
+import MyProfilePage from "@/pages/MyProfilePage";
+import PublicProfilePage from "@/pages/PublicProfilePage";
+import CreateBlogPage from "@/pages/CreateBlogPage";
+import BlogDetailsPage from "@/pages/BlogDetailsPage";
+import DashboardPage from "@/pages/DashboardPage";
+import EditBlogPage from "@/pages/EditBlogPage";
 
 export default function AppRoutes() {
     return (
@@ -19,7 +22,7 @@ export default function AppRoutes() {
             <Route element={<MainLayout />} >
                 <Route path="/" element={<HomePage/>} />
 
-                <Route path="/blog/:slug" element={<div>Blog Details</div>} />
+                <Route path="/blog/:slug" element={<BlogDetailsPage />} />
 
                 <Route path="/profile/:username" element={<PublicProfilePage/>} />
 
@@ -33,16 +36,11 @@ export default function AppRoutes() {
 
                 <Route element={<VerifiedRoute />}>
 
-                    <Route path="/dashboard" element={
-                        <div className="p-10">
-                            <h1>Dashboard</h1>
-                            <LogoutButton />
-                        </div>
-                    } />
+                    <Route path="/dashboard" element={<DashboardPage />} />
 
-                    <Route path="/blog/create" element={<div>Create Blog</div>} />
+                    <Route path="/blog/create" element={<CreateBlogPage />} />
 
-                    <Route path="/blog/edit/:id" element={<div>Edit Blog</div>} />
+                    <Route path="/blog/edit/:id" element={<EditBlogPage />} />
 
                     <Route path="/messages" element={<div>Messages</div>} />
 

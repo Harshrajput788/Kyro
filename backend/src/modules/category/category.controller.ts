@@ -26,6 +26,11 @@ export const createCategory = async (c: Context<AuthEnv>) => {
         data: { name, slug },
     })
 
+    await Promise.all([
+        invalidateCategoryCache(),
+        invalidateBlogsByCategory(category.id)
+    ]);
+
     return c.json({
         success: true,
         message: "Category created successfully",
