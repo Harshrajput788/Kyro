@@ -8,6 +8,7 @@ import './index.css'
 import App from './App.tsx'
 import AuthProvider from './provider/AuthProvider.tsx'
 import AuthSyncProvider from './provider/AuthSyncProvider.tsx'
+import SocketProvider from './provider/SocketProvider.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -15,7 +16,9 @@ createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient} >
         <AuthSyncProvider>
           <AuthProvider>
-            <App />
+            <SocketProvider>
+              <App />
+            </SocketProvider>
           </AuthProvider>
         </AuthSyncProvider>
       </QueryClientProvider>
