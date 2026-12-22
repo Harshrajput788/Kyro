@@ -11,4 +11,7 @@ model User {
 
   profile Profile?
   blog    Blog?
+
+  conversationMembers ConversationMember[]
+  sentMessages        Message[]
 }

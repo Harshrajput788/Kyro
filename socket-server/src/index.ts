@@ -3,7 +3,15 @@ import { Server } from "socket.io";
 
 import { env } from "./config/env.js";
 import { redis } from "./config/redis.js";
+
 import { socketAuth } from "./middleware/socketAuth.js";
+
+import {
+    verifyConversationMembership,
+    saveMessage,
+    updateMessageStatus,
+} from "./services/conversation.service.js";
+
 import { presenceService } from "./services/presence.service.js";
 
 const httpServer = createServer();
@@ -12,8 +20,8 @@ const io = new Server(httpServer, {
     cors: {
         origin: env.FRONTEND_URL,
         methods: ["GET", "POST"],
-        credentials: true
-    }
+        credentials: true,
+    },
 });
 
 io.use(socketAuth);
@@ -30,22 +38,215 @@ io.on("connection", async (socket) => {
         console.log(`User ${userId} CONNECTED`);
 
         if (isFirstConnection) {
-            console.log(`🟢 User ${userId} is ONLINE`);
-
+            console.log(`User ${userId} is ONLINE`);
             io.emit("user:online", { userId });
         }
 
-        socket.on("disconnect", async (reason) => {
+        // Join conversation room
+        socket.on(
+            "conversation:join",
+            async (data: { conversationId: number }) => {
+                try {
+                    const conversationId = data?.conversationId;
+
+                    if (
+                        !Number.isSafeInteger(conversationId) ||
+                        conversationId <= 0
+                    ) {
+                        socket.emit("conversation:error", {
+                            message: "Invalid conversation ID",
+                        });
+                        return;
+                    }
+
+                    const isMember = await verifyConversationMembership(
+                        userId,
+                        conversationId
+                    );
+
+                    if (!isMember) {
+                        socket.emit("conversation:error", {
+                            message:
+                                "You are not a member of this conversation",
+                        });
+                        return;
+                    }
+
+                    await socket.join(`conversation:${conversationId}`);
+
+                    const result = await updateMessageStatus(
+                        conversationId,
+                        userId,
+                        "DELIVERED"
+                    );
+
+                    if (result.updatedCount > 0) {
+                        io.to(`conversation:${conversationId}`).emit(
+                            "message:status",
+                            {
+                                conversationId,
+                                userId,
+                                status: "DELIVERED",
+                                updatedCount: result.updatedCount,
+                            }
+                        );
+                    }
+
+                    socket.emit("conversation:joined", {
+                        conversationId,
+                    });
+
+                    console.log(
+                        `User ${userId} joined conversation ${conversationId}`
+                    );
+                } catch (error) {
+                    console.error("Conversation room join error:", error);
+
+                    socket.emit("conversation:error", {
+                        message: "Unable to join conversation",
+                    });
+                }
+            }
+        );
+
+        // Leave conversation room
+        socket.on(
+            "conversation:leave",
+            (data: { conversationId: number }) => {
+                const conversationId = data?.conversationId;
+
+                if (
+                    !Number.isSafeInteger(conversationId) ||
+                    conversationId <= 0
+                ) {
+                    return;
+                }
+
+                socket.leave(`conversation:${conversationId}`);
+
+                console.log(
+                    `User ${userId} left conversation ${conversationId}`
+                );
+            }
+        );
+
+        // Mark messages as read
+        socket.on("conversation:read", async (data) => {
+            console.log("[SOCKET] Read event received:", {
+                conversationId: data?.conversationId,
+                userId,
+            });
+
+            if (
+                !Number.isSafeInteger(data?.conversationId) ||
+                data.conversationId <= 0
+            ) {
+                console.error("[SOCKET] Invalid conversation ID");
+                return;
+            }
+
             try {
-                const becameOffline = await presenceService.removeSocket(
+                const result = await updateMessageStatus(
+                    data.conversationId,
                     userId,
-                    socket.id
+                    "READ"
                 );
 
-                console.log(`User ${userId} DISCONNECTED: ${reason}`);
+                console.log("[SOCKET] Read status update result:", result);
+
+                if (result.updatedCount > 0) {
+                    const statusPayload = {
+                        conversationId: data.conversationId,
+                        userId,
+                        status: "READ" as const,
+                        updatedCount: result.updatedCount,
+                    };
+
+                    io.to(`conversation:${data.conversationId}`).emit(
+                        "message:status",
+                        statusPayload
+                    );
+                }
+            } catch (error) {
+                console.error(
+                    "[SOCKET] Message read status error:",
+                    error
+                );
+            }
+        });
+
+        // Send real-time message
+        socket.on(
+            "message:send",
+            async (data: {
+                conversationId: number;
+                content: string;
+                clientMessageId: string;
+            }) => {
+                const clientMessageId = data?.clientMessageId;
+
+                try {
+                    if (
+                        !data ||
+                        !Number.isSafeInteger(data.conversationId) ||
+                        data.conversationId <= 0 ||
+                        typeof data.content !== "string" ||
+                        !data.content.trim() ||
+                        data.content.trim().length > 5000 ||
+                        typeof clientMessageId !== "string" ||
+                        !clientMessageId.trim() ||
+                        clientMessageId.length > 100
+                    ) {
+                        socket.emit("message:error", {
+                            clientMessageId,
+                            message: "Invalid message data",
+                        });
+                        return;
+                    }
+
+                    const { conversationId, content } = data;
+
+                    const message = await saveMessage(
+                        conversationId,
+                        userId,
+                        content.trim(),
+                        clientMessageId.trim()
+                    );
+
+                    io.to(`conversation:${conversationId}`).emit(
+                        "message:new",
+                        message
+                    );
+
+                    console.log(
+                        `Message ${message.id} sent by user ${userId} in conversation ${conversationId} (client ID: ${clientMessageId})`
+                    );
+                } catch (error) {
+                    console.error("Message sending error:", error);
+
+                    socket.emit("message:error", {
+                        clientMessageId,
+                        message: "Unable to send message",
+                    });
+                }
+            }
+        );
+
+        // Disconnect and update online presence
+        socket.on("disconnect", async (reason) => {
+            try {
+                const becameOffline =
+                    await presenceService.removeSocket(
+                        userId,
+                        socket.id
+                    );
+
+                console.log(
+                    `User ${userId} DISCONNECTED: ${reason}`
+                );
 
                 if (becameOffline) {
-                    console.log(`🔴 User ${userId} is OFFLINE`);
+                    console.log(`User ${userId} is OFFLINE`);
 
                     io.emit("user:offline", { userId });
                 } else {
@@ -59,6 +260,7 @@ io.on("connection", async (socket) => {
         });
     } catch (error) {
         console.error("Presence connection error:", error);
+
         socket.disconnect(true);
     }
 });
@@ -69,7 +271,9 @@ async function startServer() {
     await presenceService.clearAllPresence();
 
     httpServer.listen(env.PORT, () => {
-        console.log(`Socket.IO server running on port ${env.PORT}`);
+        console.log(
+            `Socket.IO server running on port ${env.PORT}`
+        );
     });
 }
 

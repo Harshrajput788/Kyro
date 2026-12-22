@@ -18,3 +18,16 @@ enum BlogVisibility {
   PUBLIC
   PRIVATE
 }
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  FILE
+}
+
+enum MessageStatus {
+  SENT
+  DELIVERED
+  READ
+}

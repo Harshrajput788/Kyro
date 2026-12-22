@@ -1,0 +1,423 @@
+import { useEffect, useState } from "react";
+import {
+    useQueryClient,
+    type InfiniteData,
+} from "@tanstack/react-query";
+import { MessageCircle, Loader2 } from "lucide-react";
+
+import { useSocket } from "@/provider/SocketProvider";
+import { useMessages } from "@/hooks/queries/useMessages";
+
+import type {
+    Message,
+    MessagesResponse,
+} from "@/types/conversation.types";
+
+import MessageList from "./MessageList";
+import MessageInput from "./MessageInput";
+
+interface ChatWindowProps {
+    conversationId: number;
+    currentUserId: number;
+}
+
+interface MessageStatusEvent {
+    conversationId: number;
+    userId: string;
+    status: "DELIVERED" | "READ";
+    updatedCount: number;
+}
+
+interface MessageErrorEvent {
+    clientMessageId?: string;
+    message: string;
+}
+
+export default function ChatWindow({
+    conversationId,
+    currentUserId,
+}: ChatWindowProps) {
+    const { socket } = useSocket();
+    const queryClient = useQueryClient();
+
+    const [sending, setSending] = useState(false);
+    const [sendError, setSendError] = useState<string | null>(null);
+
+    const {
+        data,
+        isLoading,
+        isError,
+        refetch,
+        fetchNextPage,
+        hasNextPage,
+        isFetchingNextPage,
+    } = useMessages(conversationId);
+
+    useEffect(() => {
+        const joinConversation = () => {
+            socket.emit("conversation:join", {
+                conversationId,
+            });
+        };
+
+        const handleConversationJoined = (data: {
+            conversationId: number;
+        }) => {
+            if (data.conversationId !== conversationId) return;
+
+            socket.emit("conversation:read", {
+                conversationId,
+            });
+        };
+
+        const handleNewMessage = (message: Message) => {
+            if (message.conversationId !== conversationId) return;
+
+            queryClient.setQueryData<
+                InfiniteData<MessagesResponse, number>
+            >(
+                ["messages", conversationId],
+                (current) => {
+                    if (!current || current.pages.length === 0) {
+                        return current;
+                    }
+
+                    const exists = current.pages.some((page) =>
+                        page.data.some(
+                            (item) =>
+                                item.id === message.id ||
+                                (
+                                    item.clientMessageId &&
+                                    item.clientMessageId ===
+                                        message.clientMessageId
+                                )
+                        )
+                    );
+
+                    if (exists) {
+                        return {
+                            ...current,
+                            pages: current.pages.map((page) => ({
+                                ...page,
+                                data: page.data.map((item) =>
+                                    item.clientMessageId ===
+                                    message.clientMessageId
+                                        ? message
+                                        : item
+                                ),
+                            })),
+                        };
+                    }
+
+                    const pages = [...current.pages];
+
+                    pages[0] = {
+                        ...pages[0],
+                        data: [...pages[0].data, message],
+                    };
+
+                    return {
+                        ...current,
+                        pages,
+                    };
+                }
+            );
+
+            queryClient.invalidateQueries({
+                queryKey: ["conversations"],
+            });
+
+            if (message.senderId !== currentUserId) {
+                socket.emit("conversation:read", {
+                    conversationId,
+                });
+            } else {
+                setSending(false);
+                setSendError(null);
+            }
+        };
+
+        const handleMessageStatus = (data: MessageStatusEvent) => {
+            if (data.conversationId !== conversationId) return;
+
+            queryClient.setQueryData<
+                InfiniteData<MessagesResponse, number>
+            >(
+                ["messages", conversationId],
+                (current) => {
+                    if (!current) return current;
+
+                    return {
+                        ...current,
+                        pages: current.pages.map((page) => ({
+                            ...page,
+                            data: page.data.map((message) => {
+                                if (
+                                    message.senderId === Number(data.userId)
+                                ) {
+                                    return message;
+                                }
+
+                                return {
+                                    ...message,
+                                    status: data.status,
+                                };
+                            }),
+                        })),
+                    };
+                }
+            );
+        };
+
+        const handleMessageError = (error: MessageErrorEvent) => {
+            if (error.clientMessageId) {
+                queryClient.setQueryData<
+                    InfiniteData<MessagesResponse, number>
+                >(
+                    ["messages", conversationId],
+                    (current) => {
+                        if (!current) return current;
+
+                        return {
+                            ...current,
+                            pages: current.pages.map((page) => ({
+                                ...page,
+                                data: page.data.map((message) =>
+                                    message.clientMessageId ===
+                                    error.clientMessageId
+                                        ? {
+                                              ...message,
+                                              deliveryState: "FAILED",
+                                          }
+                                        : message
+                                ),
+                            })),
+                        };
+                    }
+                );
+            }
+
+            setSending(false);
+            setSendError(error.message);
+        };
+
+        socket.on("connect", joinConversation);
+        socket.on("conversation:joined", handleConversationJoined);
+        socket.on("message:new", handleNewMessage);
+        socket.on("message:status", handleMessageStatus);
+        socket.on("message:error", handleMessageError);
+
+        if (socket.connected) {
+            joinConversation();
+        }
+
+        return () => {
+            socket.off("connect", joinConversation);
+            socket.off("conversation:joined", handleConversationJoined);
+            socket.off("message:new", handleNewMessage);
+            socket.off("message:status", handleMessageStatus);
+            socket.off("message:error", handleMessageError);
+
+            if (socket.connected) {
+                socket.emit("conversation:leave", {
+                    conversationId,
+                });
+            }
+        };
+    }, [
+        socket,
+        conversationId,
+        currentUserId,
+        queryClient,
+    ]);
+
+    const handleSendMessage = (content: string) => {
+        if (!socket.connected || sending) {
+            setSendError(
+                "Connection unavailable. Please try again."
+            );
+            return;
+        }
+
+        const clientMessageId = crypto.randomUUID();
+
+        const temporaryMessage: Message = {
+            id: -Date.now(),
+            conversationId,
+            senderId: currentUserId,
+            clientMessageId,
+            content,
+            type: "TEXT",
+            status: "SENT",
+            createdAt: new Date().toISOString(),
+        };
+
+        queryClient.setQueryData<
+            InfiniteData<MessagesResponse, number>
+        >(
+            ["messages", conversationId],
+            (current) => {
+                if (!current || current.pages.length === 0) {
+                    return current;
+                }
+
+                const pages = [...current.pages];
+
+                pages[0] = {
+                    ...pages[0],
+                    data: [
+                        ...pages[0].data,
+                        temporaryMessage,
+                    ],
+                };
+
+                return {
+                    ...current,
+                    pages,
+                };
+            }
+        );
+
+        setSending(true);
+        setSendError(null);
+
+        socket.emit("message:send", {
+            conversationId,
+            content,
+            clientMessageId,
+        });
+    };
+
+    const handleRetryMessage = (message: Message) => {
+        if (!message.clientMessageId) {
+            setSendError("Cannot retry this message.");
+            return;
+        }
+
+        if (!socket.connected || sending) {
+            setSendError(
+                "Connection unavailable. Please try again."
+            );
+            return;
+        }
+
+        queryClient.setQueryData<
+            InfiniteData<MessagesResponse, number>
+        >(
+            ["messages", conversationId],
+            (current) => {
+                if (!current) return current;
+
+                return {
+                    ...current,
+                    pages: current.pages.map((page) => ({
+                        ...page,
+                        data: page.data.map((item) =>
+                            item.clientMessageId ===
+                            message.clientMessageId
+                                ? {
+                                      ...item,
+                                      deliveryState: undefined,
+                                  }
+                                : item
+                        ),
+                    })),
+                };
+            }
+        );
+
+        setSending(true);
+        setSendError(null);
+
+        socket.emit("message:send", {
+            conversationId,
+            content: message.content,
+            clientMessageId: message.clientMessageId,
+        });
+    };
+
+    const messages =
+        data?.pages
+            .slice()
+            .reverse()
+            .flatMap((page) => page.data) ?? [];
+
+    return (
+        <section className="flex h-full min-h-0 flex-col bg-background">
+            <div className="flex items-center gap-3 border-b p-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                    <MessageCircle size={20} />
+                </div>
+
+                <div>
+                    <h2 className="font-semibold">
+                        Conversation
+                    </h2>
+
+                    <p className="text-xs text-muted-foreground">
+                        Private messages
+                    </p>
+                </div>
+            </div>
+
+            {isError ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-3">
+                    <p className="text-sm text-destructive">
+                        Failed to load messages.
+                    </p>
+
+                    <button
+                        onClick={() => refetch()}
+                        className="text-sm font-medium text-primary"
+                    >
+                        Try Again
+                    </button>
+                </div>
+            ) : (
+                <>
+                    {hasNextPage && (
+                        <div className="border-b p-2 text-center">
+                            <button
+                                onClick={() => fetchNextPage()}
+                                disabled={isFetchingNextPage}
+                                className="text-xs font-medium text-primary disabled:opacity-50"
+                            >
+                                {isFetchingNextPage
+                                    ? "Loading older messages..."
+                                    : "Load older messages"}
+                            </button>
+                        </div>
+                    )}
+
+                    <MessageList
+                        messages={messages}
+                        currentUserId={currentUserId}
+                        isLoading={isLoading}
+                        onRetry={handleRetryMessage}
+                    />
+                </>
+            )}
+
+            {sendError && (
+                <div className="border-t border-destructive/20 bg-destructive/5 px-4 py-2 text-xs text-destructive">
+                    {sendError}
+                </div>
+            )}
+
+            <MessageInput
+                onSend={handleSendMessage}
+                disabled={sending || !socket.connected}
+            />
+
+            {sending && (
+                <div className="flex items-center gap-2 px-4 pb-2 text-xs text-muted-foreground">
+                    <Loader2
+                        size={12}
+                        className="animate-spin"
+                    />
+                    Sending message...
+                </div>
+            )}
+        </section>
+    );
+}

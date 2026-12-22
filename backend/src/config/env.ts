@@ -6,6 +6,8 @@ const envSchema = z.object({
     .enum(["development", "production", "test"])
     .default("development"),
 
+  SOCKET_INTERNAL_SECRET: z.string().min(32),
+
   PORT: z.coerce.number().int().positive().default(3000),
 
   CLIENT_URL: z.string().url(),
@@ -26,7 +28,7 @@ const envSchema = z.object({
 
   JWT_REFRESH_EXPIRY: z.string().default("7d"),
 
-  EMAIL_VERIFICATION_SECRET:z.string().min(32),
+  EMAIL_VERIFICATION_SECRET: z.string().min(32),
 
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
 

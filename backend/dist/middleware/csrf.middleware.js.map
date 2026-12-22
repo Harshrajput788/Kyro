@@ -1,0 +1,1 @@
+{"version":3,"file":"csrf.middleware.js","sourceRoot":"","sources":["../../src/middleware/csrf.middleware.ts"],"names":[],"mappings":"AAAA,OAAO,EAAC,IAAI,EAAC,MAAM,WAAW,CAAA;AAC9B,OAAO,EAAE,GAAG,EAAE,MAAM,kBAAkB,CAAA;AAEtC,MAAM,CAAC,MAAM,cAAc,GAAG,IAAI,CAAC;IAC/B,MAAM,EAAC,GAAG,CAAC,UAAU;CACxB,CAAC,CAAA"}

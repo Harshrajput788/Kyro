@@ -2,17 +2,21 @@ import "dotenv/config";
 import { z } from "zod";
 
 const envSchema = z.object({
-    PORT: z.coerce.number().default(4000),
+  PORT: z.coerce.number().default(4000),
 
-    NODE_ENV: z
-        .enum(["development", "production", "test"])
-        .default("development"),
+  NODE_ENV: z
+    .enum(["development", "production", "test"])
+    .default("development"),
 
-    FRONTEND_URL: z.string().url(),
+  BACKEND_URL: z.string().url(),
 
-    JWT_ACCESS_SECRET: z.string().min(32),
+  SOCKET_INTERNAL_SECRET: z.string().min(32),
 
-    REDIS_URL: z.string().url(),
+  FRONTEND_URL: z.string().url(),
+
+  JWT_ACCESS_SECRET: z.string().min(32),
+
+  REDIS_URL: z.string().url(),
 });
 
 const parsed = envSchema.safeParse(process.env);

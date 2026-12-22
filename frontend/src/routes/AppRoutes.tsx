@@ -14,6 +14,7 @@ import CreateBlogPage from "@/pages/CreateBlogPage";
 import BlogDetailsPage from "@/pages/BlogDetailsPage";
 import DashboardPage from "@/pages/DashboardPage";
 import EditBlogPage from "@/pages/EditBlogPage";
+import MessagesPage from "@/pages/MessagesPage";
 
 export default function AppRoutes() {
     return (
@@ -42,7 +43,7 @@ export default function AppRoutes() {
 
                     <Route path="/blog/edit/:id" element={<EditBlogPage />} />
 
-                    <Route path="/messages" element={<div>Messages</div>} />
+                    <Route path="/messages" element={<MessagesPage/>} />
 
                     <Route path="/calls" element={<div>Video Calls</div>} />
 

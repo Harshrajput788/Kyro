@@ -6,6 +6,7 @@ import profile from "../modules/profile/profile.routes.js";
 import blog from "../modules/blog/blog.routes.js";
 import category from "../modules/category/category.routes.js";
 import tag from "../modules/tag/tag.routes.js";
+import conversation from "../modules/conversation/conversation.routes.js";
 
 const router = new Hono();
 
@@ -15,5 +16,6 @@ router.route("/profile",profile);
 router.route("/blog",blog);
 router.route("/category",category);
 router.route("/tag",tag);
+router.route("/conversation",conversation)
 
 export default router;
