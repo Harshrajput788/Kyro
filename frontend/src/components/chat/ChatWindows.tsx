@@ -3,7 +3,11 @@ import {
     useQueryClient,
     type InfiniteData,
 } from "@tanstack/react-query";
-import { MessageCircle, Loader2 } from "lucide-react";
+import {
+    MessageCircle,
+    Loader2,
+    Circle,
+} from "lucide-react";
 
 import { useSocket } from "@/provider/SocketProvider";
 import { useMessages } from "@/hooks/queries/useMessages";
@@ -19,6 +23,8 @@ import MessageInput from "./MessageInput";
 interface ChatWindowProps {
     conversationId: number;
     currentUserId: number;
+    otherUserId: number;
+    otherUserName: string;
 }
 
 interface MessageStatusEvent {
@@ -36,8 +42,14 @@ interface MessageErrorEvent {
 export default function ChatWindow({
     conversationId,
     currentUserId,
+    otherUserId,
+    otherUserName,
 }: ChatWindowProps) {
-    const { socket } = useSocket();
+    const {
+        socket,
+        getUserPresence,
+    } = useSocket();
+
     const queryClient = useQueryClient();
 
     const [sending, setSending] = useState(false);
@@ -53,14 +65,25 @@ export default function ChatWindow({
         isFetchingNextPage,
     } = useMessages(conversationId);
 
+    const userPresence = getUserPresence(otherUserId);
+
     useEffect(() => {
+        const requestPresence = () => {
+            socket.emit("presence:get", {
+                conversationId,
+                targetUserId: otherUserId,
+            });
+        };
+
         const joinConversation = () => {
             socket.emit("conversation:join", {
                 conversationId,
             });
+
+            requestPresence();
         };
 
-        const handleConversationJoined = (data: {
+        const handleConversationJoined = async (data: {
             conversationId: number;
         }) => {
             if (data.conversationId !== conversationId) return;
@@ -68,6 +91,8 @@ export default function ChatWindow({
             socket.emit("conversation:read", {
                 conversationId,
             });
+
+            await refetch();
         };
 
         const handleNewMessage = (message: Message) => {
@@ -89,7 +114,7 @@ export default function ChatWindow({
                                 (
                                     item.clientMessageId &&
                                     item.clientMessageId ===
-                                        message.clientMessageId
+                                    message.clientMessageId
                                 )
                         )
                     );
@@ -186,9 +211,9 @@ export default function ChatWindow({
                                     message.clientMessageId ===
                                     error.clientMessageId
                                         ? {
-                                              ...message,
-                                              deliveryState: "FAILED",
-                                          }
+                                            ...message,
+                                            deliveryState: "FAILED",
+                                        }
                                         : message
                                 ),
                             })),
@@ -228,7 +253,9 @@ export default function ChatWindow({
         socket,
         conversationId,
         currentUserId,
+        otherUserId,
         queryClient,
+        refetch,
     ]);
 
     const handleSendMessage = (content: string) => {
@@ -316,9 +343,9 @@ export default function ChatWindow({
                             item.clientMessageId ===
                             message.clientMessageId
                                 ? {
-                                      ...item,
-                                      deliveryState: undefined,
-                                  }
+                                    ...item,
+                                    deliveryState: undefined,
+                                }
                                 : item
                         ),
                     })),
@@ -336,6 +363,62 @@ export default function ChatWindow({
         });
     };
 
+    const formatLastSeen = (timestamp: number) => {
+        const date = new Date(timestamp);
+        const now = new Date();
+
+        const isToday =
+            date.toDateString() === now.toDateString();
+
+        const yesterday = new Date(now);
+        yesterday.setDate(now.getDate() - 1);
+
+        const isYesterday =
+            date.toDateString() === yesterday.toDateString();
+
+        if (isToday) {
+            return `Last seen today at ${date.toLocaleTimeString(
+                [],
+                {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                }
+            )}`;
+        }
+
+        if (isYesterday) {
+            return `Last seen yesterday at ${date.toLocaleTimeString(
+                [],
+                {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                }
+            )}`;
+        }
+
+        return `Last seen ${date.toLocaleDateString([], {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+        })}`;
+    };
+
+    const getPresenceLabel = () => {
+        if (userPresence.isOnline === true) {
+            return "Online";
+        }
+
+        if (userPresence.isOnline === null) {
+            return "Checking status...";
+        }
+
+        if (userPresence.lastSeen) {
+            return formatLastSeen(userPresence.lastSeen);
+        }
+
+        return "Offline";
+    };
+
     const messages =
         data?.pages
             .slice()
@@ -349,14 +432,29 @@ export default function ChatWindow({
                     <MessageCircle size={20} />
                 </div>
 
-                <div>
-                    <h2 className="font-semibold">
-                        Conversation
+                <div className="min-w-0">
+                    <h2 className="truncate font-semibold">
+                        {otherUserName}
                     </h2>
 
-                    <p className="text-xs text-muted-foreground">
-                        Private messages
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                        {userPresence.isOnline === true && (
+                            <Circle
+                                size={8}
+                                className="fill-green-500 text-green-500"
+                            />
+                        )}
+
+                        <p
+                            className={`text-xs ${
+                                userPresence.isOnline === true
+                                    ? "text-green-500"
+                                    : "text-muted-foreground"
+                            }`}
+                        >
+                            {getPresenceLabel()}
+                        </p>
+                    </div>
                 </div>
             </div>
 

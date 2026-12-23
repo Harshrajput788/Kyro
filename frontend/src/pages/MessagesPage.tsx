@@ -6,28 +6,33 @@ import { useAppSelector } from "@/store/hook";
 import ConversationList from "@/components/chat/ConversationList";
 import ChatWindow from "@/components/chat/ChatWindows";
 
+import type { ConversationListItem } from "@/types/conversation.types";
+
 export default function MessagesPage() {
     const user = useAppSelector((state) => state.auth.user);
 
-    const [selectedConversationId, setSelectedConversationId] =
-        useState<number | null>(null);
+    const [selectedConversation, setSelectedConversation] =
+        useState<ConversationListItem | null>(null);
 
     const [showChat, setShowChat] = useState(false);
 
     if (!user) return null;
 
-    const handleSelectConversation = (conversationId: number) => {
-        setSelectedConversationId(conversationId);
+    const handleSelectConversation = (
+        conversation: ConversationListItem
+    ) => {
+        setSelectedConversation(conversation);
         setShowChat(true);
     };
+
+    const otherMember = selectedConversation?.members.find(
+        (member) => member.userId !== user.id
+    );
 
     return (
         <div className="mx-auto max-w-7xl px-4 py-6">
             <div className="h-[calc(100vh-120px)] min-h-125 overflow-hidden rounded-xl border bg-background">
-
                 <div className="grid h-full grid-cols-1 md:grid-cols-[320px_1fr]">
-
-                    {/* Conversation Sidebar */}
                     <aside
                         className={`h-full min-h-0 border-r ${
                             showChat ? "hidden md:block" : "block"
@@ -35,18 +40,19 @@ export default function MessagesPage() {
                     >
                         <ConversationList
                             currentUserId={user.id}
-                            selectedConversationId={selectedConversationId}
+                            selectedConversationId={
+                                selectedConversation?.id ?? null
+                            }
                             onSelect={handleSelectConversation}
                         />
                     </aside>
 
-                    {/* Chat Window */}
                     <main
                         className={`h-full min-h-0 ${
                             showChat ? "block" : "hidden md:block"
                         }`}
                     >
-                        {selectedConversationId ? (
+                        {selectedConversation && otherMember ? (
                             <div className="flex h-full min-h-0 flex-col">
                                 <button
                                     onClick={() => setShowChat(false)}
@@ -58,8 +64,10 @@ export default function MessagesPage() {
 
                                 <div className="min-h-0 flex-1">
                                     <ChatWindow
-                                        conversationId={selectedConversationId}
+                                        conversationId={selectedConversation.id}
                                         currentUserId={user.id}
+                                        otherUserId={otherMember.userId}
+                                        otherUserName={otherMember.user.name}
                                     />
                                 </div>
                             </div>
@@ -80,7 +88,6 @@ export default function MessagesPage() {
                             </div>
                         )}
                     </main>
-
                 </div>
             </div>
         </div>

@@ -39,8 +39,77 @@ io.on("connection", async (socket) => {
 
         if (isFirstConnection) {
             console.log(`User ${userId} is ONLINE`);
-            io.emit("user:online", { userId });
+
+            io.emit("user:online", {
+                userId,
+                isOnline: true,
+            });
         }
+
+        // Get initial presence snapshot for a conversation member
+        socket.on(
+            "presence:get",
+            async (data: {
+                conversationId: number;
+                targetUserId: number;
+            }) => {
+                try {
+                    const { conversationId, targetUserId } = data ?? {};
+
+                    if (
+                        !Number.isSafeInteger(conversationId) ||
+                        conversationId <= 0 ||
+                        !Number.isSafeInteger(targetUserId) ||
+                        targetUserId <= 0
+                    ) {
+                        return;
+                    }
+
+                    const [requesterIsMember, targetIsMember] =
+                        await Promise.all([
+                            verifyConversationMembership(
+                                userId,
+                                conversationId
+                            ),
+                            verifyConversationMembership(
+                                String(targetUserId),
+                                conversationId
+                            ),
+                        ]);
+
+                    if (!requesterIsMember || !targetIsMember) {
+                        socket.emit("presence:error", {
+                            message: "Unauthorized presence request",
+                        });
+                        return;
+                    }
+
+                    const targetId = String(targetUserId);
+
+                    const isOnline =
+                        await presenceService.isOnline(targetId);
+
+                    const lastSeen = isOnline
+                        ? null
+                        : await presenceService.getLastSeen(targetId);
+
+                    socket.emit("presence:snapshot", {
+                        userId: targetUserId,
+                        isOnline,
+                        lastSeen,
+                    });
+                } catch (error) {
+                    console.error(
+                        "[PRESENCE] Failed to fetch status:",
+                        error
+                    );
+
+                    socket.emit("presence:error", {
+                        message: "Unable to fetch presence status",
+                    });
+                }
+            }
+        );
 
         // Join conversation room
         socket.on(
@@ -155,16 +224,14 @@ io.on("connection", async (socket) => {
                 console.log("[SOCKET] Read status update result:", result);
 
                 if (result.updatedCount > 0) {
-                    const statusPayload = {
-                        conversationId: data.conversationId,
-                        userId,
-                        status: "READ" as const,
-                        updatedCount: result.updatedCount,
-                    };
-
                     io.to(`conversation:${data.conversationId}`).emit(
                         "message:status",
-                        statusPayload
+                        {
+                            conversationId: data.conversationId,
+                            userId,
+                            status: "READ",
+                            updatedCount: result.updatedCount,
+                        }
                     );
                 }
             } catch (error) {
@@ -232,7 +299,7 @@ io.on("connection", async (socket) => {
             }
         );
 
-        // Disconnect and update online presence
+        // Handle disconnection and offline presence
         socket.on("disconnect", async (reason) => {
             try {
                 const becameOffline =
@@ -246,9 +313,16 @@ io.on("connection", async (socket) => {
                 );
 
                 if (becameOffline) {
+                    const lastSeen =
+                        await presenceService.getLastSeen(userId);
+
                     console.log(`User ${userId} is OFFLINE`);
 
-                    io.emit("user:offline", { userId });
+                    io.emit("user:offline", {
+                        userId,
+                        isOnline: false,
+                        lastSeen,
+                    });
                 } else {
                     console.log(
                         `User ${userId} is still ONLINE (another session exists)`

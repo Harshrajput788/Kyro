@@ -1,3 +1,7 @@
+import { Circle } from "lucide-react";
+
+import { useSocket } from "@/provider/SocketProvider";
+
 import type { ConversationListItem } from "@/types/conversation.types";
 
 interface ConversationItemProps {
@@ -13,6 +17,8 @@ export default function ConversationItem({
     isSelected,
     onSelect,
 }: ConversationItemProps) {
+    const { getUserPresence } = useSocket();
+
     const otherMember = conversation.members.find(
         (member) => member.userId !== currentUserId
     );
@@ -22,6 +28,33 @@ export default function ConversationItem({
     const user = otherMember.user;
     const latestMessage = conversation.messages?.[0];
 
+    const presence = getUserPresence(otherMember.userId);
+
+    const getLastSeen = () => {
+        if (presence.isOnline === true) return "Online";
+
+        if (presence.isOnline === null) {
+            return "Checking status...";
+        }
+
+        if (!presence.lastSeen) return "Offline";
+
+        const date = new Date(presence.lastSeen);
+        const now = new Date();
+
+        if (date.toDateString() === now.toDateString()) {
+            return `Last seen ${date.toLocaleTimeString("en-IN", {
+                hour: "2-digit",
+                minute: "2-digit",
+            })}`;
+        }
+
+        return `Last seen ${date.toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+        })}`;
+    };
+
     return (
         <button
             onClick={() => onSelect(conversation.id)}
@@ -29,17 +62,27 @@ export default function ConversationItem({
                 isSelected ? "bg-muted" : ""
             }`}
         >
-            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-muted">
-                {user.profile?.avatarUrl ? (
-                    <img
-                        src={user.profile.avatarUrl}
-                        alt={user.name}
-                        className="h-full w-full object-cover"
+            <div className="relative h-11 w-11 shrink-0">
+                <div className="h-full w-full overflow-hidden rounded-full bg-muted">
+                    {user.profile?.avatarUrl ? (
+                        <img
+                            src={user.profile.avatarUrl}
+                            alt={user.name}
+                            className="h-full w-full object-cover"
+                        />
+                    ) : (
+                        <div className="flex h-full w-full items-center justify-center font-semibold">
+                            {user.name.charAt(0).toUpperCase()}
+                        </div>
+                    )}
+                </div>
+
+                {presence.isOnline === true && (
+                    <Circle
+                        size={12}
+                        className="absolute bottom-0 right-0 fill-green-500 text-background"
+                        strokeWidth={3}
                     />
-                ) : (
-                    <div className="flex h-full w-full items-center justify-center font-semibold">
-                        {user.name.charAt(0).toUpperCase()}
-                    </div>
                 )}
             </div>
 
@@ -60,6 +103,16 @@ export default function ConversationItem({
 
                 <p className="truncate text-xs text-muted-foreground">
                     @{user.username}
+                </p>
+
+                <p
+                    className={`mt-1 truncate text-xs ${
+                        presence.isOnline === true
+                            ? "text-green-500"
+                            : "text-muted-foreground"
+                    }`}
+                >
+                    {getLastSeen()}
                 </p>
 
                 <p className="mt-1 truncate text-sm text-muted-foreground">

@@ -1,12 +1,17 @@
+import { useEffect } from "react";
 import { MessageCircle, RefreshCw } from "lucide-react";
 
 import { useConversations } from "@/hooks/queries/useConversation";
+import { useSocket } from "@/provider/SocketProvider";
+
 import ConversationItem from "@/components/chat/ConversationItem";
+
+import type { ConversationListItem } from "@/types/conversation.types";
 
 interface ConversationListProps {
     currentUserId: number;
     selectedConversationId: number | null;
-    onSelect: (conversationId: number) => void;
+    onSelect: (conversation: ConversationListItem) => void;
 }
 
 export default function ConversationList({
@@ -14,6 +19,8 @@ export default function ConversationList({
     selectedConversationId,
     onSelect,
 }: ConversationListProps) {
+    const { socket } = useSocket();
+
     const {
         data,
         isLoading,
@@ -23,6 +30,48 @@ export default function ConversationList({
     } = useConversations();
 
     const conversations = data?.data ?? [];
+
+    // Fetch presence for all conversation members
+    useEffect(() => {
+        if (!socket.connected || !currentUserId) return;
+
+        conversations.forEach((conversation) => {
+            const otherMember = conversation.members.find(
+                (member) => member.userId !== currentUserId
+            );
+
+            if (!otherMember) return;
+
+            socket.emit("presence:get", {
+                conversationId: conversation.id,
+                targetUserId: otherMember.userId,
+            });
+        });
+    }, [socket, conversations, currentUserId]);
+
+    // Refresh presence after reconnection
+    useEffect(() => {
+        const handleConnect = () => {
+            conversations.forEach((conversation) => {
+                const otherMember = conversation.members.find(
+                    (member) => member.userId !== currentUserId
+                );
+
+                if (!otherMember) return;
+
+                socket.emit("presence:get", {
+                    conversationId: conversation.id,
+                    targetUserId: otherMember.userId,
+                });
+            });
+        };
+
+        socket.on("connect", handleConnect);
+
+        return () => {
+            socket.off("connect", handleConnect);
+        };
+    }, [socket, conversations, currentUserId]);
 
     if (isLoading) {
         return (
@@ -59,6 +108,7 @@ export default function ConversationList({
             <div className="flex items-center justify-between border-b p-4">
                 <div>
                     <h2 className="text-lg font-bold">Messages</h2>
+
                     <p className="text-xs text-muted-foreground">
                         Your conversations
                     </p>
@@ -94,8 +144,10 @@ export default function ConversationList({
                             key={conversation.id}
                             conversation={conversation}
                             currentUserId={currentUserId}
-                            isSelected={selectedConversationId === conversation.id}
-                            onSelect={onSelect}
+                            isSelected={
+                                selectedConversationId === conversation.id
+                            }
+                            onSelect={() => onSelect(conversation)}
                         />
                     ))}
                 </div>
