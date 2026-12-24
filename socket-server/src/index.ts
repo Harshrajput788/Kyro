@@ -13,6 +13,7 @@ import {
 } from "./services/conversation.service.js";
 
 import { presenceService } from "./services/presence.service.js";
+import { registerCallHandlers } from "./handlers/call.handler.js";
 
 const httpServer = createServer();
 
@@ -30,6 +31,12 @@ io.on("connection", async (socket) => {
     const userId = socket.user!.sub;
 
     try {
+        // Join private user room
+        await socket.join(`user:${userId}`);
+
+        // Register WebRTC call handlers
+        registerCallHandlers(io, socket, userId);
+
         const isFirstConnection = await presenceService.addSocket(
             userId,
             socket.id

@@ -1,12 +1,20 @@
 import { useState } from "react";
-import { ArrowLeft, MessageCircle } from "lucide-react";
+import { ArrowLeft, MessageCircle, Plus } from "lucide-react";
 
 import { useAppSelector } from "@/store/hook";
+import { api } from "@/config/axios";
 
 import ConversationList from "@/components/chat/ConversationList";
 import ChatWindow from "@/components/chat/ChatWindows";
+import NewChatDialog from "@/components/chat/NewChatDialog";
 
 import type { ConversationListItem } from "@/types/conversation.types";
+import type { SearchUser } from "@/types/user.types";
+
+interface CreateConversationResponse {
+    success: boolean;
+    data: ConversationListItem;
+}
 
 export default function MessagesPage() {
     const user = useAppSelector((state) => state.auth.user);
@@ -15,6 +23,8 @@ export default function MessagesPage() {
         useState<ConversationListItem | null>(null);
 
     const [showChat, setShowChat] = useState(false);
+    const [showNewChat, setShowNewChat] = useState(false);
+    const [isCreating, setIsCreating] = useState(false);
 
     if (!user) return null;
 
@@ -25,6 +35,27 @@ export default function MessagesPage() {
         setShowChat(true);
     };
 
+    const handleSelectUser = async (selectedUser: SearchUser) => {
+    try {
+        setIsCreating(true);
+
+        const response = await api.post<CreateConversationResponse>(
+            "/conversation",
+            {
+                userId: selectedUser.id,
+            }
+        );
+
+        console.log("Conversation response:", response.data);
+
+        setShowNewChat(false);
+    } catch (error) {
+        console.error("Create conversation error:", error);
+    } finally {
+        setIsCreating(false);
+    }
+};
+
     const otherMember = selectedConversation?.members.find(
         (member) => member.userId !== user.id
     );
@@ -34,23 +65,35 @@ export default function MessagesPage() {
             <div className="h-[calc(100vh-120px)] min-h-125 overflow-hidden rounded-xl border bg-background">
                 <div className="grid h-full grid-cols-1 md:grid-cols-[320px_1fr]">
                     <aside
-                        className={`h-full min-h-0 border-r ${
-                            showChat ? "hidden md:block" : "block"
-                        }`}
+                        className={`flex h-full min-h-0 flex-col border-r ${showChat ? "hidden md:flex" : "flex"
+                            }`}
                     >
-                        <ConversationList
-                            currentUserId={user.id}
-                            selectedConversationId={
-                                selectedConversation?.id ?? null
-                            }
-                            onSelect={handleSelectConversation}
-                        />
+                        <div className="flex items-center justify-between border-b p-4">
+                            <h2 className="font-semibold">Messages</h2>
+
+                            <button
+                                onClick={() => setShowNewChat(true)}
+                                className="flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground hover:opacity-90"
+                            >
+                                <Plus size={16} />
+                                New Chat
+                            </button>
+                        </div>
+
+                        <div className="min-h-0 flex-1">
+                            <ConversationList
+                                currentUserId={user.id}
+                                selectedConversationId={
+                                    selectedConversation?.id ?? null
+                                }
+                                onSelect={handleSelectConversation}
+                            />
+                        </div>
                     </aside>
 
                     <main
-                        className={`h-full min-h-0 ${
-                            showChat ? "block" : "hidden md:block"
-                        }`}
+                        className={`h-full min-h-0 ${showChat ? "block" : "hidden md:block"
+                            }`}
                     >
                         {selectedConversation && otherMember ? (
                             <div className="flex h-full min-h-0 flex-col">
@@ -83,13 +126,27 @@ export default function MessagesPage() {
                                 </h2>
 
                                 <p className="mt-2 max-w-sm text-sm text-muted-foreground">
-                                    Select a conversation to start messaging.
+                                    Select a conversation or start a new chat.
                                 </p>
                             </div>
                         )}
                     </main>
                 </div>
             </div>
+
+            <NewChatDialog
+                open={showNewChat}
+                onClose={() => setShowNewChat(false)}
+                onSelectUser={handleSelectUser}
+            />
+
+            {isCreating && (
+                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30">
+                    <div className="rounded-lg bg-background px-5 py-3 text-sm shadow-lg">
+                        Creating conversation...
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

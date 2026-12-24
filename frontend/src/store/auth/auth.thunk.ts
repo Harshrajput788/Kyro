@@ -32,7 +32,7 @@ export const fetchCurrentUser = createAsyncThunk<
     void,
     { rejectValue: string }
 >(
-    "auth/getMe",
+    "auth/me",
     async (_, { rejectWithValue }) => {
         try {
             return await authService.getMe();

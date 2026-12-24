@@ -7,10 +7,13 @@ import {
     MessageCircle,
     Loader2,
     Circle,
+    Phone,
+    Video,
 } from "lucide-react";
 
 import { useSocket } from "@/provider/SocketProvider";
 import { useMessages } from "@/hooks/queries/useMessages";
+import { useInitiateCall } from "@/hooks/mutations/useInitiateCall";
 
 import type {
     Message,
@@ -49,6 +52,8 @@ export default function ChatWindow({
         socket,
         getUserPresence,
     } = useSocket();
+
+    const { initiateCall } = useInitiateCall();
 
     const queryClient = useQueryClient();
 
@@ -427,37 +432,78 @@ export default function ChatWindow({
 
     return (
         <section className="flex h-full min-h-0 flex-col bg-background">
-            <div className="flex items-center gap-3 border-b p-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-muted">
-                    <MessageCircle size={20} />
+            {/* Chat Header */}
+            <div className="flex items-center justify-between gap-3 border-b p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted">
+                        <MessageCircle size={20} />
+                    </div>
+
+                    <div className="min-w-0">
+                        <h2 className="truncate font-semibold">
+                            {otherUserName}
+                        </h2>
+
+                        <div className="flex items-center gap-1.5">
+                            {userPresence.isOnline === true && (
+                                <Circle
+                                    size={8}
+                                    className="fill-green-500 text-green-500"
+                                />
+                            )}
+
+                            <p
+                                className={`text-xs ${
+                                    userPresence.isOnline === true
+                                        ? "text-green-500"
+                                        : "text-muted-foreground"
+                                }`}
+                            >
+                                {getPresenceLabel()}
+                            </p>
+                        </div>
+                    </div>
                 </div>
 
-                <div className="min-w-0">
-                    <h2 className="truncate font-semibold">
-                        {otherUserName}
-                    </h2>
+                {/* Call Actions */}
+                <div className="flex shrink-0 items-center gap-2">
+                    <button
+                        type="button"
+                        title="Audio call"
+                        aria-label="Start audio call"
+                        disabled={!socket.connected}
+                        onClick={() =>
+                            initiateCall({
+                                conversationId,
+                                receiverId: otherUserId,
+                                callType: "AUDIO",
+                            })
+                        }
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                        <Phone size={18} />
+                    </button>
 
-                    <div className="flex items-center gap-1.5">
-                        {userPresence.isOnline === true && (
-                            <Circle
-                                size={8}
-                                className="fill-green-500 text-green-500"
-                            />
-                        )}
-
-                        <p
-                            className={`text-xs ${
-                                userPresence.isOnline === true
-                                    ? "text-green-500"
-                                    : "text-muted-foreground"
-                            }`}
-                        >
-                            {getPresenceLabel()}
-                        </p>
-                    </div>
+                    <button
+                        type="button"
+                        title="Video call"
+                        aria-label="Start video call"
+                        disabled={!socket.connected}
+                        onClick={() =>
+                            initiateCall({
+                                conversationId,
+                                receiverId: otherUserId,
+                                callType: "VIDEO",
+                            })
+                        }
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                        <Video size={19} />
+                    </button>
                 </div>
             </div>
 
+            {/* Messages */}
             {isError ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3">
                     <p className="text-sm text-destructive">

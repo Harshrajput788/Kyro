@@ -14,13 +14,15 @@ export const authService = {
         return data;
     },
     getMe: async (): Promise<User> => {
-        const response = await api.get("/profile/me");
+        const response = await api.get("/auth/me");
 
-        if (!response.data.data) {
+        console.log()
+
+        if (response.status !== 200) {
             throw new Error("User data unavailable");
         }
 
-        return response.data.data;
+        return response.data.user;
     },
     logout: async () => {
         const { data } = await api.post("/auth/logout");

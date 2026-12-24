@@ -9,6 +9,8 @@ import App from './App.tsx'
 import AuthProvider from './provider/AuthProvider.tsx'
 import AuthSyncProvider from './provider/AuthSyncProvider.tsx'
 import SocketProvider from './provider/SocketProvider.tsx'
+import IncomingCallDialog from './components/call/IncomingCallDialog.tsx'
+import CallSession from './components/call/CallSession.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -18,6 +20,8 @@ createRoot(document.getElementById('root')!).render(
           <AuthProvider>
             <SocketProvider>
               <App />
+              <IncomingCallDialog />
+              <CallSession/>
             </SocketProvider>
           </AuthProvider>
         </AuthSyncProvider>

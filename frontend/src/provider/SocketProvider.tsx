@@ -8,7 +8,20 @@ import {
 } from "react";
 
 import { socket } from "@/config/socket";
-import { useAppSelector } from "@/store/hook";
+import { useAppDispatch, useAppSelector } from "@/store/hook";
+
+import {
+    setCallId,
+    setIncomingCall,
+    setCallStatus,
+    setCallError,
+    clearCall,
+} from "@/store/call/call.slice";
+
+import type {
+    IncomingCall,
+    OutgoingCall,
+} from "@/types/call.types";
 
 type ConnectionStatus =
     | "CONNECTED"
@@ -60,6 +73,8 @@ function getServerSnapshot(): ConnectionStatus {
 }
 
 function SocketProvider({ children }: SocketProviderProps) {
+    const dispatch = useAppDispatch();
+
     const isAuthenticated = useAppSelector(
         (state) => state.auth.isAuthenticated
     );
@@ -74,6 +89,7 @@ function SocketProvider({ children }: SocketProviderProps) {
 
     const isConnected = connectionStatus === "CONNECTED";
 
+    // Presence event listeners
     useEffect(() => {
         const handleUserOnline = (data: {
             userId: string | number;
@@ -142,6 +158,56 @@ function SocketProvider({ children }: SocketProviderProps) {
         };
     }, []);
 
+    // WebRTC call signaling events
+    useEffect(() => {
+        const handleIncomingCall = (data: IncomingCall) => {
+            dispatch(setIncomingCall(data));
+        };
+
+        const handleOutgoingCall = (data: OutgoingCall) => {
+            dispatch(setCallId(data.callId));
+        };
+
+        const handleCallAccepted = () => {
+            dispatch(setCallStatus("CONNECTING"));
+        };
+
+        const handleCallRejected = () => {
+            dispatch(clearCall());
+        };
+
+        const handleCallEnded = () => {
+            dispatch(clearCall());
+        };
+
+        const handleCallError = (data: { message: string }) => {
+            dispatch(setCallError(data.message));
+        };
+
+        socket.on("call:incoming", handleIncomingCall);
+        socket.on("call:outgoing", handleOutgoingCall);
+        socket.on("call:accepted", handleCallAccepted);
+        socket.on("call:accepted:success", handleCallAccepted);
+        socket.on("call:rejected", handleCallRejected);
+        socket.on("call:rejected:success", handleCallRejected);
+        socket.on("call:ended", handleCallEnded);
+        socket.on("call:ended:success", handleCallEnded);
+        socket.on("call:error", handleCallError);
+
+        return () => {
+            socket.off("call:incoming", handleIncomingCall);
+            socket.off("call:outgoing", handleOutgoingCall);
+            socket.off("call:accepted", handleCallAccepted);
+            socket.off("call:accepted:success", handleCallAccepted);
+            socket.off("call:rejected", handleCallRejected);
+            socket.off("call:rejected:success", handleCallRejected);
+            socket.off("call:ended", handleCallEnded);
+            socket.off("call:ended:success", handleCallEnded);
+            socket.off("call:error", handleCallError);
+        };
+    }, [dispatch]);
+
+    // Socket connection management
     useEffect(() => {
         const handleConnect = () => {
             console.log("Socket connected:", socket.id);
@@ -165,6 +231,7 @@ function SocketProvider({ children }: SocketProviderProps) {
             socket.disconnect();
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setPresence({});
+            dispatch(clearCall());
         }
 
         return () => {
@@ -172,7 +239,7 @@ function SocketProvider({ children }: SocketProviderProps) {
             socket.off("disconnect", handleDisconnect);
             socket.off("connect_error", handleConnectError);
         };
-    }, [isAuthenticated]);
+    }, [isAuthenticated, dispatch]);
 
     const getUserPresence = (
         userId: string | number
