@@ -166,6 +166,7 @@ function SocketProvider({ children }: SocketProviderProps) {
 
         const handleOutgoingCall = (data: OutgoingCall) => {
             dispatch(setCallId(data.callId));
+            dispatch(setCallStatus("OUTGOING"));
         };
 
         const handleCallAccepted = () => {
@@ -180,8 +181,24 @@ function SocketProvider({ children }: SocketProviderProps) {
             dispatch(clearCall());
         };
 
-        const handleCallError = (data: { message: string }) => {
-            dispatch(setCallError(data.message));
+        const handleCallTimeout = () => {
+            console.log("Call timed out. Clearing call UI.");
+            dispatch(clearCall());
+        };
+
+        const handleCallError = (data: {
+            code?: string;
+            message?: string;
+        }) => {
+            if (data.code === "CALL_BUSY") {
+                dispatch(clearCall());
+            }
+
+            dispatch(
+                setCallError(
+                    data.message ?? "Something went wrong with the call."
+                )
+            );
         };
 
         socket.on("call:incoming", handleIncomingCall);
@@ -192,6 +209,7 @@ function SocketProvider({ children }: SocketProviderProps) {
         socket.on("call:rejected:success", handleCallRejected);
         socket.on("call:ended", handleCallEnded);
         socket.on("call:ended:success", handleCallEnded);
+        socket.on("call:timeout", handleCallTimeout);
         socket.on("call:error", handleCallError);
 
         return () => {
@@ -203,6 +221,7 @@ function SocketProvider({ children }: SocketProviderProps) {
             socket.off("call:rejected:success", handleCallRejected);
             socket.off("call:ended", handleCallEnded);
             socket.off("call:ended:success", handleCallEnded);
+            socket.off("call:timeout", handleCallTimeout);
             socket.off("call:error", handleCallError);
         };
     }, [dispatch]);
@@ -229,8 +248,10 @@ function SocketProvider({ children }: SocketProviderProps) {
             socket.connect();
         } else {
             socket.disconnect();
+
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setPresence({});
+
             dispatch(clearCall());
         }
 

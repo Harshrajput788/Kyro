@@ -72,16 +72,24 @@ export default function CallSession() {
     };
 
     if (
+        callStatus !== "OUTGOING" &&
         callStatus !== "CONNECTING" &&
         callStatus !== "CONNECTED"
     ) {
         return null;
     }
 
+    const statusText =
+        callStatus === "OUTGOING"
+            ? "Calling... Waiting for answer"
+            : callStatus === "CONNECTED"
+              ? "Connected"
+              : isConnecting
+                ? "Connecting..."
+                : "Waiting for connection...";
+
     return (
         <div className="fixed inset-0 z-[90] flex flex-col bg-[#09090b] text-white">
-
-            {/* Remote audio playback */}
             <audio
                 ref={remoteAudioRef}
                 autoPlay
@@ -97,11 +105,7 @@ export default function CallSession() {
                     </h2>
 
                     <p className="mt-1 text-sm text-zinc-400">
-                        {callStatus === "CONNECTED"
-                            ? "Connected"
-                            : isConnecting
-                              ? "Connecting..."
-                              : "Waiting for connection..."}
+                        {statusText}
                     </p>
                 </div>
 
@@ -128,7 +132,9 @@ export default function CallSession() {
                                 </div>
 
                                 <p className="text-sm text-zinc-400">
-                                    Waiting for remote video...
+                                    {callStatus === "OUTGOING"
+                                        ? "Waiting for the receiver..."
+                                        : "Waiting for remote video..."}
                                 </p>
                             </div>
                         )}
@@ -162,9 +168,11 @@ export default function CallSession() {
                         </div>
 
                         <p className="text-lg font-medium">
-                            {remoteStream
-                                ? "Audio stream received"
-                                : "Waiting for audio..."}
+                            {callStatus === "OUTGOING"
+                                ? "Calling..."
+                                : remoteStream
+                                  ? "Audio stream received"
+                                  : "Waiting for audio..."}
                         </p>
                     </div>
                 )}

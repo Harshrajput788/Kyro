@@ -13,7 +13,11 @@ import {
 } from "./services/conversation.service.js";
 
 import { presenceService } from "./services/presence.service.js";
-import { registerCallHandlers } from "./handlers/call.handler.js";
+
+import {
+    registerCallHandlers,
+    handleUserDisconnect,
+} from "./handlers/call.handler.js";
 
 const httpServer = createServer();
 
@@ -53,7 +57,7 @@ io.on("connection", async (socket) => {
             });
         }
 
-        // Get initial presence snapshot for a conversation member
+        // Get initial presence snapshot
         socket.on(
             "presence:get",
             async (data: {
@@ -320,6 +324,9 @@ io.on("connection", async (socket) => {
                 );
 
                 if (becameOffline) {
+                    // End active calls only after the user's last socket disconnects
+                    handleUserDisconnect(io, userId);
+
                     const lastSeen =
                         await presenceService.getLastSeen(userId);
 

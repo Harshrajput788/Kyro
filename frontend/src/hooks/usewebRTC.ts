@@ -67,9 +67,68 @@ export function useWebRTC() {
         setIsCameraDisabled(false);
     }, []);
 
+    const handleCallFailure = useCallback(
+        (error: unknown, fallbackMessage: string) => {
+            let message = fallbackMessage;
+
+            if (error instanceof DOMException) {
+                switch (error.name) {
+                    case "NotAllowedError":
+                    case "PermissionDeniedError":
+                        message =
+                            "Microphone or camera permission was denied. Please allow access in your browser settings.";
+                        break;
+
+                    case "NotFoundError":
+                    case "DevicesNotFoundError":
+                        message =
+                            "No microphone or camera was found on your device.";
+                        break;
+
+                    case "NotReadableError":
+                    case "TrackStartError":
+                        message =
+                            "Your microphone or camera is already being used by another application.";
+                        break;
+
+                    case "OverconstrainedError":
+                        message =
+                            "Your microphone or camera does not support the requested settings.";
+                        break;
+
+                    case "SecurityError":
+                        message =
+                            "Media access is blocked. Use HTTPS or localhost and check your browser permissions.";
+                        break;
+                }
+            } else if (error instanceof Error) {
+                message = error.message || fallbackMessage;
+            }
+
+            const activeCallId = callIdRef.current;
+
+            if (activeCallId) {
+                socket.emit("call:end", {
+                    callId: activeCallId,
+                });
+            }
+
+            cleanup();
+            dispatch(clearCall());
+            dispatch(setCallError(message));
+        },
+        [cleanup, dispatch, socket]
+    );
+
     const getLocalMedia = useCallback(async () => {
         if (localStreamRef.current) {
             return localStreamRef.current;
+        }
+
+        if (!navigator.mediaDevices?.getUserMedia) {
+            throw new Error(
+                "Your browser does not support microphone and camera access. Use HTTPS or localhost."
+            );
         }
 
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -176,15 +235,12 @@ export function useWebRTC() {
                 offer,
             });
         } catch (error) {
-            dispatch(
-                setCallError(
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to create call offer."
-                )
+            handleCallFailure(
+                error,
+                "Failed to create call offer."
             );
         }
-    }, [createPeerConnection, dispatch, socket]);
+    }, [createPeerConnection, handleCallFailure, socket]);
 
     const handleOffer = useCallback(
         async (data: CallOfferPayload) => {
@@ -208,16 +264,18 @@ export function useWebRTC() {
                     answer,
                 });
             } catch (error) {
-                dispatch(
-                    setCallError(
-                        error instanceof Error
-                            ? error.message
-                            : "Failed to process call offer."
-                    )
+                handleCallFailure(
+                    error,
+                    "Failed to process call offer."
                 );
             }
         },
-        [createPeerConnection, dispatch, flushPendingCandidates, socket]
+        [
+            createPeerConnection,
+            flushPendingCandidates,
+            handleCallFailure,
+            socket,
+        ]
     );
 
     const handleAnswer = useCallback(
@@ -235,16 +293,13 @@ export function useWebRTC() {
 
                 await flushPendingCandidates();
             } catch (error) {
-                dispatch(
-                    setCallError(
-                        error instanceof Error
-                            ? error.message
-                            : "Failed to process call answer."
-                    )
+                handleCallFailure(
+                    error,
+                    "Failed to process call answer."
                 );
             }
         },
-        [dispatch, flushPendingCandidates]
+        [flushPendingCandidates, handleCallFailure]
     );
 
     const handleIceCandidate = useCallback(
