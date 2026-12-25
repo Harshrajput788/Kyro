@@ -6,7 +6,7 @@ import {
     Settings,
     LayoutDashboard,
     LogOut,
-    MailCheck
+    MailCheck,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -71,6 +71,8 @@ export default function Navbar() {
 
     const navigation = [
         { label: "Home", path: "/" },
+        { label: "About", path: "/about" },
+        { label: "Contact", path: "/contact" },
         ...(user?.isVerified
             ? [
                 { label: "Messages", path: "/messages" },
@@ -124,9 +126,10 @@ export default function Navbar() {
                             to={item.path}
                             end={item.path === "/"}
                             className={({ isActive }) =>
-                                `text-sm font-medium transition-colors ${isActive
-                                    ? "text-foreground"
-                                    : "text-muted-foreground hover:text-foreground"
+                                `text-sm font-medium transition-colors ${
+                                    isActive
+                                        ? "text-foreground"
+                                        : "text-muted-foreground hover:text-foreground"
                                 }`
                             }
                         >
@@ -210,7 +213,6 @@ export default function Navbar() {
                                         className="cursor-pointer text-red-500"
                                     >
                                         <LogOut className="size-4" />
-
                                         {isLoading ? "Signing out..." : "Sign out"}
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
@@ -273,6 +275,11 @@ export default function Navbar() {
                                         <div className="border-t pt-4">
                                             <div className="flex items-center gap-3">
                                                 <Avatar>
+                                                    <AvatarImage
+                                                        src={avatarUrl ?? undefined}
+                                                        alt={user.name}
+                                                    />
+
                                                     <AvatarFallback>
                                                         {initials}
                                                     </AvatarFallback>
@@ -282,6 +289,7 @@ export default function Navbar() {
                                                     <p className="font-medium">
                                                         {user.name}
                                                     </p>
+
                                                     <p className="text-xs text-muted-foreground">
                                                         @{user.username}
                                                     </p>

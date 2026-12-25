@@ -14,7 +14,10 @@ import CreateBlogPage from "@/pages/CreateBlogPage";
 import BlogDetailsPage from "@/pages/BlogDetailsPage";
 import DashboardPage from "@/pages/DashboardPage";
 import EditBlogPage from "@/pages/EditBlogPage";
+import AboutPage from "@/pages/AboutPage";
 import MessagesPage from "@/pages/MessagesPage";
+import ContactPage from "@/pages/ContactPage";
+import SettingsPage from "@/pages/SettingPage";
 
 export default function AppRoutes() {
     return (
@@ -22,6 +25,10 @@ export default function AppRoutes() {
 
             <Route element={<MainLayout />} >
                 <Route path="/" element={<HomePage/>} />
+
+                <Route path="/about" element={<AboutPage/>} />
+
+                <Route path="/contact" element={<ContactPage />} />
 
                 <Route path="/blog/:slug" element={<BlogDetailsPage />} />
 
@@ -31,7 +38,7 @@ export default function AppRoutes() {
 
                     <Route path="/profile/me" element={<MyProfilePage/>} />
 
-                    <Route path="/settings" element={<div>Account Settings</div>} />
+                    <Route path="/settings" element={<SettingsPage />} />
 
                 </Route>
 
