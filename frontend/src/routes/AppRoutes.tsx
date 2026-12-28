@@ -18,6 +18,7 @@ import AboutPage from "@/pages/AboutPage";
 import MessagesPage from "@/pages/MessagesPage";
 import ContactPage from "@/pages/ContactPage";
 import SettingsPage from "@/pages/SettingPage";
+import AIChatPage from "@/pages/AIChatPage";
 
 export default function AppRoutes() {
     return (
@@ -51,6 +52,8 @@ export default function AppRoutes() {
                     <Route path="/blog/edit/:id" element={<EditBlogPage />} />
 
                     <Route path="/messages" element={<MessagesPage/>} />
+
+                    <Route path="/ai" element={<AIChatPage />} />
 
                     <Route path="/calls" element={<div>Video Calls</div>} />
 

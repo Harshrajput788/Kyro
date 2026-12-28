@@ -38,7 +38,7 @@ const envSchema = z.object({
 
   CLOUDINARY_API_SECRET: z.string().optional(),
 
-  OPENAI_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().min(1),
 });
 
 const parsed = envSchema.safeParse(process.env);
