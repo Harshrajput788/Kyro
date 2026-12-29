@@ -6,6 +6,7 @@ import {
     Settings,
     LayoutDashboard,
     LogOut,
+    Bot,
     MailCheck,
 } from "lucide-react";
 
@@ -126,10 +127,9 @@ export default function Navbar() {
                             to={item.path}
                             end={item.path === "/"}
                             className={({ isActive }) =>
-                                `text-sm font-medium transition-colors ${
-                                    isActive
-                                        ? "text-foreground"
-                                        : "text-muted-foreground hover:text-foreground"
+                                `text-sm font-medium transition-colors ${isActive
+                                    ? "text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
                                 }`
                             }
                         >
@@ -143,16 +143,25 @@ export default function Navbar() {
                     {isAuthenticated && user ? (
                         <>
                             {user.isVerified && (
-                                <Link to="/blog/create">
-                                    <Button
-                                        nativeButton={false}
-                                        render={<span />}
-                                        className="gap-2"
-                                    >
-                                        <PenLine className="size-4" />
-                                        Write
-                                    </Button>
-                                </Link>
+                                <>
+                                    <Link to={"/ai"} >
+                                        <Button nativeButton={false} render={<span />} name="gap-2">
+                                            <Bot className="size-4" />
+                                            Kryo AI
+                                        </Button>
+                                    </Link>
+                                    <Link to="/blog/create">
+                                        <Button
+                                            nativeButton={false}
+                                            render={<span />}
+                                            className="gap-2"
+                                        >
+                                            <PenLine className="size-4" />
+                                            Write
+                                        </Button>
+                                    </Link>
+
+                                </>
                             )}
 
                             <DropdownMenu>
@@ -298,14 +307,22 @@ export default function Navbar() {
                                         </div>
 
                                         {user.isVerified && (
-                                            <SheetClose
-                                                render={<Link to="/blog/create" />}
-                                                nativeButton={false}
-                                                className="flex items-center gap-2"
-                                            >
-                                                <PenLine className="size-4" />
-                                                Write a blog
-                                            </SheetClose>
+                                            <>
+                                                <SheetClose render={<Link to={"/ai"}/>} nativeButton={false}
+                                                className={"flex items-center gap-2"}
+                                                >
+                                                    <Bot className="size-4" />
+                                                    Kryo AI
+                                                </SheetClose>
+                                                <SheetClose
+                                                    render={<Link to="/blog/create" />}
+                                                    nativeButton={false}
+                                                    className="flex items-center gap-2"
+                                                >
+                                                    <PenLine className="size-4" />
+                                                    Write a blog
+                                                </SheetClose>
+                                            </>
                                         )}
 
                                         {accountLinks.map((item) => (
