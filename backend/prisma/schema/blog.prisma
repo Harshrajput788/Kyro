@@ -1,7 +1,7 @@
 model Blog {
   id                Int            @id @default(autoincrement())
-  authorId          Int            @unique
-  categoryId        Int            @unique
+  authorId          Int
+  categoryId        Int
   title             String
   slug              String         @unique
   content           String
@@ -15,7 +15,8 @@ model Blog {
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
   isDeleted         Boolean        @default(false)
-  author            User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  author            User           @relation(fields: [authorId], references: [id])
   category          Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   tags              BlogTag[]
 

@@ -1,62 +1,59 @@
 import { Link } from "react-router-dom";
-import { FileText, PenLine, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import BlogStats from "@/components/dashboard/BlogState";
 import MyBlogsList from "@/components/dashboard/MyBlogsList";
 
 export default function DashboardPage() {
   return (
-    <main className="min-h-screen bg-background">
-      <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-
-        {/* Dashboard Header */}
-        <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <FileText size={16} />
-              <span>Blog Management</span>
-            </div>
-
-            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-              Author Dashboard
+    <main className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
+        {/* Header: title on the left, a blank sheet to start writing on the right */}
+        <header className="grid gap-8 border-b-2 border-foreground pb-8 md:grid-cols-[1fr_20rem] md:items-end">
+          <div className="space-y-3">
+            <h1 className="font-serif text-4xl font-medium leading-none tracking-tight sm:text-6xl">
+              Your writing desk
             </h1>
-
-            <p className="text-muted-foreground">
-              Create, manage and track all your blog articles in one place.
+            <p className="max-w-md text-base leading-relaxed text-muted-foreground">
+              Write new articles, edit existing ones and see how they are doing.
             </p>
           </div>
 
           <Link
             to="/blog/create"
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+            className="group relative block overflow-hidden rounded-sm border bg-card p-5 text-card-foreground transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
-            <Plus size={18} />
-            Create New Blog
+            {/* Ruled lines, like an empty page */}
+            <span aria-hidden="true" className="mb-6 block space-y-3">
+              <span className="block h-px w-full bg-border" />
+              <span className="block h-px w-full bg-border" />
+              <span className="block h-px w-2/3 bg-border transition-all duration-300 group-hover:w-full group-hover:bg-primary motion-reduce:transition-none" />
+            </span>
+
+            <span className="flex items-center justify-between gap-3">
+              <span className="font-serif text-xl">Create new blog</span>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                <Plus size={20} aria-hidden="true" />
+              </span>
+            </span>
           </Link>
         </header>
 
-        {/* Blog Statistics */}
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">
+        {/* Statistics */}
+        <section aria-labelledby="overview-heading" className="py-8">
+          <h2 id="overview-heading" className="mb-4 font-serif text-2xl">
             Overview
           </h2>
-
           <BlogStats />
         </section>
 
-        {/* Blog Management */}
-        <section className="space-y-4">
-          <div className="flex items-center gap-2">
-            <PenLine size={20} className="text-muted-foreground" />
-
-            <h2 className="text-xl font-semibold">
-              Manage Your Blogs
-            </h2>
-          </div>
-
+        {/* Blog list */}
+        <section aria-labelledby="blogs-heading" className="border-t pt-8">
+          <h2 id="blogs-heading" className="mb-5 font-serif text-2xl">
+            Your blogs
+          </h2>
           <MyBlogsList />
         </section>
-
       </div>
     </main>
   );

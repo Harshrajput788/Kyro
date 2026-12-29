@@ -10,7 +10,7 @@ model User {
   updatedAt  DateTime @updatedAt
 
   profile Profile?
-  blog    Blog?
+  blogs   Blog[]
 
   conversationMembers ConversationMember[]
   sentMessages        Message[]

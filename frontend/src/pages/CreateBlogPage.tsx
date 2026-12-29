@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,9 +15,20 @@ import { useTags } from "@/hooks/queries/useTags";
 
 import BlogEditor from "@/components/blog/BlogEditor";
 
+const MAX_TAGS = 5;
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
+
 export default function CreateBlogPage() {
   const navigate = useNavigate();
-
   const { createBlog, uploadThumbnail } = useBlogMutations();
 
   const {
@@ -33,9 +44,8 @@ export default function CreateBlogPage() {
   } = useTags();
 
   const [thumbnail, setThumbnail] = useState<File | null>(null);
-  const [thumbnailPreview, setThumbnailPreview] = useState<string | null>(
-    null
-  );
+  const [preview, setPreview] = useState<string | null>(null);
+  const [thumbnailError, setThumbnailError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const {
@@ -60,47 +70,49 @@ export default function CreateBlogPage() {
     },
   });
 
-  const selectedTags = useWatch({
-    control,
-    name: "tagIds",
-    defaultValue: [],
-  });
+  const selectedTags = useWatch({ control, name: "tagIds" }) ?? [];
+  const content = useWatch({ control, name: "content" });
 
-  const content = useWatch({
-    control,
-    name: "content",
-  });
+  // Create the preview URL and release it when the file changes
+  useEffect(() => {
+    if (!thumbnail) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(thumbnail);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [thumbnail]);
 
   const handleThumbnailChange = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = event.target.files?.[0];
-
+    event.target.value = "";
     if (!file) return;
 
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-
-    if (!allowedTypes.includes(file.type)) {
-      setSubmitError("Only JPG, PNG and WEBP images are allowed.");
-      event.target.value = "";
-      return;
+    if (!IMAGE_TYPES.includes(file.type)) {
+      setThumbnailError("Only JPG, PNG and WEBP images are allowed.");
+    } else if (file.size > 5 * 1024 * 1024) {
+      setThumbnailError("Thumbnail must be smaller than 5 MB.");
+    } else {
+      setThumbnailError(null);
+      setThumbnail(file);
     }
+  };
 
-    if (file.size > 5 * 1024 * 1024) {
-      setSubmitError("Thumbnail must be smaller than 5 MB.");
-      event.target.value = "";
-      return;
-    }
+  const toggleTag = (id: (typeof selectedTags)[number]) => {
+    const next = selectedTags.includes(id)
+      ? selectedTags.filter((tagId) => tagId !== id)
+      : [...selectedTags, id];
 
-    setSubmitError(null);
-    setThumbnail(file);
-    setThumbnailPreview(URL.createObjectURL(file));
+    setValue("tagIds", next, { shouldValidate: true, shouldDirty: true });
   };
 
   const onSubmit = async (values: CreateBlogFormValues) => {
     try {
       setSubmitError(null);
-
       const createdBlog = await createBlog.mutateAsync(values);
 
       if (thumbnail) {
@@ -120,240 +132,39 @@ export default function CreateBlogPage() {
   };
 
   const isSubmitting = createBlog.isPending || uploadThumbnail.isPending;
+  const hasErrors = Object.keys(errors).length > 0;
+
+  const selectClass =
+    "w-full rounded-lg border bg-background px-3 py-2.5 text-sm focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight">
-          Create a Blog
-        </h1>
-        <p className="mt-2 text-muted-foreground">
-          Share your thoughts and ideas with the Kyro community.
-        </p>
-      </div>
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      className="mx-auto w-full max-w-6xl px-4 pt-8"
+    >
+      <h1 className="mb-6 text-sm font-medium text-muted-foreground">
+        New blog
+      </h1>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
-        {/* Title */}
-        <div className="space-y-2">
-          <label htmlFor="title" className="text-sm font-medium">
-            Blog Title
-          </label>
-
+      <div className="grid gap-10 pb-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        {/* Writing column */}
+        <main className="min-w-0 space-y-4">
           <input
-            id="title"
-            type="text"
-            placeholder="Enter your blog title"
+            aria-label="Blog title"
+            placeholder="Title"
             {...register("title")}
-            className="w-full rounded-lg border bg-background px-4 py-3 outline-none focus:border-primary"
+            className="w-full border-0 bg-transparent font-serif text-4xl font-bold tracking-tight outline-none placeholder:text-muted-foreground/50 sm:text-5xl"
           />
-
-          {errors.title && (
-            <p className="text-sm text-destructive">
-              {errors.title.message}
-            </p>
-          )}
-        </div>
-
-        {/* Description */}
-        <div className="space-y-2">
-          <label htmlFor="description" className="text-sm font-medium">
-            Description
-          </label>
+          <FieldError message={errors.title?.message} />
 
           <textarea
-            id="description"
-            rows={3}
-            placeholder="Write a short description..."
+            aria-label="Description"
+            rows={2}
+            placeholder="Add a short description"
             {...register("description")}
-            className="w-full resize-y rounded-lg border bg-background px-4 py-3 outline-none focus:border-primary"
+            className="w-full resize-y border-0 border-b bg-transparent pb-4 text-lg text-muted-foreground outline-none focus:border-primary"
           />
-
-          {errors.description && (
-            <p className="text-sm text-destructive">
-              {errors.description.message}
-            </p>
-          )}
-        </div>
-
-        {/* Category */}
-        <div className="space-y-2">
-          <label htmlFor="categoryId" className="text-sm font-medium">
-            Category
-          </label>
-
-          <select
-            id="categoryId"
-            {...register("categoryId", { valueAsNumber: true })}
-            disabled={isCategoriesLoading || isCategoriesError}
-            className="w-full rounded-lg border bg-background px-4 py-3 outline-none focus:border-primary"
-          >
-            <option value={0} disabled>
-              {isCategoriesLoading
-                ? "Loading categories..."
-                : "Select a category"}
-            </option>
-
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-
-          {isCategoriesError && (
-            <p className="text-sm text-destructive">
-              Failed to load categories.
-            </p>
-          )}
-
-          {errors.categoryId && (
-            <p className="text-sm text-destructive">
-              {errors.categoryId.message}
-            </p>
-          )}
-        </div>
-
-        {/* Tags */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-sm font-medium">Tags</label>
-
-            <span className="text-xs text-muted-foreground">
-              {selectedTags?.length}/5 selected
-            </span>
-          </div>
-
-          {isTagsLoading && (
-            <p className="text-sm text-muted-foreground">
-              Loading tags...
-            </p>
-          )}
-
-          {isTagsError && (
-            <p className="text-sm text-destructive">
-              Failed to load tags.
-            </p>
-          )}
-
-          {!isTagsLoading && !isTagsError && tags.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No tags available.
-            </p>
-          )}
-
-          <div className="flex flex-wrap gap-2">
-            {tags.map((tag) => {
-              const isSelected = selectedTags?.includes(tag.id);
-              const limitReached = Number(selectedTags?.length) >= 5;
-
-              return (
-                <label
-                  key={tag.id}
-                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
-                    isSelected
-                      ? "border-primary bg-primary/10"
-                      : "hover:bg-muted"
-                  } ${
-                    !isSelected && limitReached
-                      ? "cursor-not-allowed opacity-50"
-                      : "cursor-pointer"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isSelected}
-                    disabled={!isSelected && limitReached}
-                    onChange={(event) => {
-                      const updatedTags = event.target.checked
-                        ? [...(selectedTags ?? []), tag.id]
-                        : selectedTags?.filter((id) => id !== tag.id);
-
-                      setValue("tagIds", updatedTags, {
-                        shouldValidate: true,
-                        shouldDirty: true,
-                      });
-                    }}
-                    className="accent-primary"
-                  />
-
-                  {tag.name}
-                </label>
-              );
-            })}
-          </div>
-
-          {errors.tagIds && (
-            <p className="text-sm text-destructive">
-              {errors.tagIds.message}
-            </p>
-          )}
-        </div>
-
-        {/* Visibility */}
-        <div className="space-y-2">
-          <label htmlFor="visibility" className="text-sm font-medium">
-            Visibility
-          </label>
-
-          <select
-            id="visibility"
-            {...register("visibility")}
-            className="w-full rounded-lg border bg-background px-4 py-3 outline-none focus:border-primary"
-          >
-            <option value="PUBLIC">Public</option>
-            <option value="PRIVATE">Private</option>
-          </select>
-
-          {errors.visibility && (
-            <p className="text-sm text-destructive">
-              {errors.visibility.message}
-            </p>
-          )}
-        </div>
-
-        {/* Thumbnail */}
-        <div className="space-y-3">
-          <label htmlFor="thumbnail" className="text-sm font-medium">
-            Blog Thumbnail
-          </label>
-
-          <input
-            id="thumbnail"
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={handleThumbnailChange}
-            className="block w-full text-sm file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-primary-foreground"
-          />
-
-          {thumbnailPreview && (
-            <div className="relative max-w-md">
-              <img
-                src={thumbnailPreview}
-                alt="Blog thumbnail preview"
-                className="aspect-video w-full rounded-lg border object-cover"
-              />
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (thumbnailPreview) {
-                    URL.revokeObjectURL(thumbnailPreview);
-                  }
-
-                  setThumbnail(null);
-                  setThumbnailPreview(null);
-                }}
-                className="mt-2 text-sm text-destructive"
-              >
-                Remove thumbnail
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Blog Content */}
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Blog Content</label>
+          <FieldError message={errors.description?.message} />
 
           <BlogEditor
             content={content}
@@ -364,41 +175,160 @@ export default function CreateBlogPage() {
               })
             }
           />
+          <FieldError message={errors.content?.message} />
+        </main>
 
-          {errors.content && (
-            <p className="text-sm text-destructive">
-              {errors.content.message}
-            </p>
-          )}
-        </div>
+        {/* Settings column */}
+        <aside className="space-y-7 lg:border-l lg:pl-8">
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Thumbnail</p>
 
-        {/* Submission Error */}
-        {submitError && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-            {submitError}
+            <label className="grid aspect-video cursor-pointer place-items-center overflow-hidden rounded-xl border border-dashed text-center text-sm text-muted-foreground hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+              {preview ? (
+                <img
+                  src={preview}
+                  alt="Thumbnail preview. Select to replace."
+                  className="size-full object-cover"
+                />
+              ) : (
+                <span>
+                  Choose an image
+                  <br />
+                  <span className="text-xs">JPG, PNG or WEBP, up to 5 MB</span>
+                </span>
+              )}
+              <input
+                type="file"
+                accept={IMAGE_TYPES.join(",")}
+                onChange={handleThumbnailChange}
+                className="sr-only"
+              />
+            </label>
+
+            {thumbnail && (
+              <button
+                type="button"
+                onClick={() => setThumbnail(null)}
+                className="text-sm text-destructive"
+              >
+                Remove thumbnail
+              </button>
+            )}
+            <FieldError message={thumbnailError ?? undefined} />
           </div>
-        )}
 
-        {/* Submit */}
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={() => navigate("/dashboard")}
-            disabled={isSubmitting}
-            className="rounded-lg border px-6 py-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          >
-            Cancel
-          </button>
+          <div className="space-y-2">
+            <label htmlFor="categoryId" className="text-sm font-medium">
+              Category
+            </label>
+            <select
+              id="categoryId"
+              {...register("categoryId", { valueAsNumber: true })}
+              disabled={isCategoriesLoading || isCategoriesError}
+              className={selectClass}
+            >
+              <option value={0} disabled>
+                {isCategoriesLoading
+                  ? "Loading categories..."
+                  : "Select a category"}
+              </option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+            <FieldError
+              message={
+                isCategoriesError
+                  ? "Failed to load categories."
+                  : errors.categoryId?.message
+              }
+            />
+          </div>
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="rounded-lg bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isSubmitting ? "Saving Draft..." : "Save as Draft"}
-          </button>
-        </div>
-      </form>
-    </div>
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium">
+              Tags ({selectedTags.length}/{MAX_TAGS})
+            </legend>
+
+            {isTagsLoading && (
+              <p className="text-sm text-muted-foreground">Loading tags...</p>
+            )}
+            {!isTagsLoading && !isTagsError && tags.length === 0 && (
+              <p className="text-sm text-muted-foreground">
+                No tags available.
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {tags.map((tag) => {
+                const selected = selectedTags.includes(tag.id);
+
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={!selected && selectedTags.length >= MAX_TAGS}
+                    onClick={() => toggleTag(tag.id)}
+                    className={`rounded-full border px-3 py-1 text-sm disabled:opacity-40 ${
+                      selected
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "hover:bg-muted"
+                    }`}
+                  >
+                    {tag.name}
+                  </button>
+                );
+              })}
+            </div>
+            <FieldError
+              message={
+                isTagsError ? "Failed to load tags." : errors.tagIds?.message
+              }
+            />
+          </fieldset>
+
+          <div className="space-y-2">
+            <label htmlFor="visibility" className="text-sm font-medium">
+              Visibility
+            </label>
+            <select
+              id="visibility"
+              {...register("visibility")}
+              className={selectClass}
+            >
+              <option value="PUBLIC">Public</option>
+              <option value="PRIVATE">Private</option>
+            </select>
+            <FieldError message={errors.visibility?.message} />
+          </div>
+        </aside>
+      </div>
+
+      {/* Actions stay in reach while writing */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background py-4">
+        <p role="status" className="mr-auto text-sm text-destructive">
+          {submitError ?? (hasErrors ? "Check the highlighted fields." : "")}
+        </p>
+
+        <button
+          type="button"
+          onClick={() => navigate("/dashboard")}
+          disabled={isSubmitting}
+          className="rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+        >
+          {isSubmitting ? "Saving draft..." : "Save draft"}
+        </button>
+      </div>
+    </form>
   );
 }

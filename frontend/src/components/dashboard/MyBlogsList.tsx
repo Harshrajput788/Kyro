@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Eye, Edit, FileText, Trash2 } from "lucide-react";
+import { Search, Eye, FileText } from "lucide-react";
 
 import { useMyBlogs } from "@/hooks/queries/useMyBlogs";
 import { useBlogMutations } from "@/hooks/mutations/useBlogMutations";
 
 import type { BlogFilters } from "@/types/blog.types";
+
+const control =
+  "rounded-sm border bg-background text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const button = `${control} px-4 py-2 font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40`;
 
 export default function MyBlogsList() {
   const navigate = useNavigate();
@@ -17,7 +21,7 @@ export default function MyBlogsList() {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const { deleteBlog } = useBlogMutations();
+  const { deleteBlog,publishBlog,unpublishBlog } = useBlogMutations();
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -35,13 +39,7 @@ export default function MyBlogsList() {
     sort,
   };
 
-  const {
-    data,
-    isLoading,
-    isError,
-    isFetching,
-    refetch,
-  } = useMyBlogs(filters);
+  const { data, isLoading, isError, isFetching, refetch } = useMyBlogs(filters);
 
   const blogs = data?.data ?? [];
   const pagination = data?.pagination;
@@ -73,12 +71,11 @@ export default function MyBlogsList() {
 
   if (isLoading) {
     return (
-      <div className="space-y-4">
+      <div className="divide-y border-y">
         {[1, 2, 3].map((item) => (
-          <div
-            key={item}
-            className="h-28 animate-pulse rounded-xl border bg-muted"
-          />
+          <div key={item} className="py-5">
+            <div className="h-24 animate-pulse rounded-sm bg-muted" />
+          </div>
         ))}
       </div>
     );
@@ -86,212 +83,145 @@ export default function MyBlogsList() {
 
   if (isError) {
     return (
-      <div className="rounded-xl border p-8 text-center">
-        <p className="text-destructive">
-          Failed to load your blogs.
-        </p>
-
-        <button
-          onClick={() => refetch()}
-          className="mt-3 text-sm font-medium text-primary"
-        >
-          Try Again
+      <div className="rounded-sm border p-8 text-center">
+        <p className="text-destructive">Failed to load your blogs.</p>
+        <button onClick={() => refetch()} className="mt-3 text-sm font-medium text-primary underline underline-offset-4">
+          Try again
         </button>
       </div>
     );
   }
 
   return (
-    <section className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">My Blogs</h2>
-          <p className="text-sm text-muted-foreground">
-            Manage your articles and drafts.
-          </p>
-        </div>
-
-        <button
-          onClick={() => navigate("/blog/create")}
-          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-        >
-          Create Blog
-        </button>
-      </div>
-
-      {/* Search and Sort */}
+    <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
-          <Search
-            size={18}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-
+          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search your blogs..."
-            className="w-full rounded-lg border bg-background py-3 pl-10 pr-4 text-sm outline-none focus:border-primary"
+            placeholder="Search your blogs"
+            aria-label="Search your blogs"
+            className={`${control} w-full py-3 pl-10 pr-4`}
           />
         </div>
 
         <select
           value={sort}
+          aria-label="Sort blogs"
           onChange={(event) => {
             setSort(event.target.value as typeof sort);
             setPage(1);
           }}
-          className="rounded-lg border bg-background px-4 py-3 text-sm outline-none"
+          className={`${control} px-4 py-3`}
         >
           <option value="latest">Latest</option>
           <option value="oldest">Oldest</option>
-          <option value="popular">Most Popular</option>
+          <option value="popular">Most popular</option>
         </select>
       </div>
 
-      {isFetching && (
-        <p className="text-xs text-muted-foreground">
-          Updating blogs...
+      {isFetching && <p className="text-xs text-muted-foreground">Updating blogs...</p>}
+
+      {deleteError && (
+        <p role="alert" className="border-l-4 border-destructive bg-destructive/5 p-3 text-sm text-destructive">
+          {deleteError}
         </p>
       )}
 
-      {deleteError && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          {deleteError}
-        </div>
-      )}
-
-      {/* Blog List */}
       {blogs.length === 0 ? (
-        <div className="rounded-xl border py-16 text-center">
-          <FileText
-            size={40}
-            className="mx-auto mb-4 text-muted-foreground"
-          />
-
-          <h3 className="font-semibold">No blogs found</h3>
-
+        <div className="rounded-sm border border-dashed py-16 text-center">
+          <h3 className="font-serif text-xl">No blogs found</h3>
           <p className="mt-2 text-sm text-muted-foreground">
-            Create your first blog or try another search.
+            {debouncedSearch ? "Try another search." : "Create your first blog to see it here."}
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
+        <ul className="divide-y border-y">
           {blogs.map((blog) => (
-            <div
-              key={blog.id}
-              className="flex flex-col gap-4 rounded-xl border p-4 sm:flex-row sm:items-center"
-            >
-              {/* Thumbnail */}
+            <li key={blog.id} className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center">
               {blog.thumbnailUrl ? (
-                <img
-                  src={blog.thumbnailUrl}
-                  alt={blog.title}
-                  className="h-28 w-full rounded-lg object-cover sm:w-40"
-                />
+                <img src={blog.thumbnailUrl} alt="" className="h-40 w-full rounded-sm object-cover sm:h-24 sm:w-36" />
               ) : (
-                <div className="flex h-28 w-full items-center justify-center rounded-lg bg-muted sm:w-40">
+                <div className="flex h-40 w-full items-center justify-center rounded-sm bg-muted sm:h-24 sm:w-36">
                   <FileText className="text-muted-foreground" />
                 </div>
               )}
 
-              {/* Details */}
               <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-semibold">
-                    {blog.title}
-                  </h3>
+                <h3 className="break-words font-serif text-xl leading-snug">{blog.title}</h3>
+                <p className="line-clamp-2 text-sm text-muted-foreground">{blog.description}</p>
 
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                      blog.status === "PUBLISHED"
-                        ? "bg-green-500/10 text-green-600"
-                        : "bg-yellow-500/10 text-yellow-600"
-                    }`}
-                  >
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5 font-medium text-foreground">
+                    <span
+                      className={`h-2 w-2 rounded-full ${blog.status === "PUBLISHED" ? "bg-green-600" : "bg-yellow-500"}`}
+                    />
                     {blog.status}
                   </span>
-                </div>
-
-                <p className="line-clamp-2 text-sm text-muted-foreground">
-                  {blog.description}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <Eye size={14} />
                     {blog.views} views
                   </span>
-
-                  <span>
-                    {new Date(blog.updatedAt).toLocaleDateString("en-IN")}
-                  </span>
-
+                  <span>Updated {new Date(blog.updatedAt).toLocaleDateString("en-IN")}</span>
                   <span>{blog.visibility}</span>
                 </div>
               </div>
 
-              {/* Actions */}
-              <div className="flex flex-wrap gap-2">
+              <div className="flex gap-2">
+                {
+                  blog.status === "DRAFT" ? 
+                  <button
+                  onClick={async () => { await publishBlog.mutateAsync(blog.id)}}
+                  disabled={publishBlog.isPending}
+                  className={button}
+                >
+                  Publish
+                </button>
+                  :
+                  <button
+                  onClick={async () => { await unpublishBlog.mutateAsync(blog.id)}}
+                  disabled={unpublishBlog.isPending}
+                  className={button}
+                >
+                  Unpublish
+                </button>
+                }
                 <button
                   onClick={() => navigate(`/blog/edit/${blog.id}`)}
                   disabled={deleteBlog.isPending}
-                  className="flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
+                  className={button}
                 >
-                  <Edit size={15} />
                   Edit
                 </button>
-
                 <button
                   onClick={() => handleDelete(blog.id, blog.title)}
                   disabled={deleteBlog.isPending}
-                  className="flex items-center justify-center gap-2 rounded-lg border border-destructive/30 px-4 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+                  className={`${button} text-destructive hover:bg-destructive/10`}
                 >
-                  {deletingId === blog.id ? (
-                    <>
-                      <Trash2 size={15} className="animate-pulse" />
-                      Deleting...
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 size={15} />
-                      Delete
-                    </>
-                  )}
+                  {deletingId === blog.id ? "Deleting..." : "Delete"}
                 </button>
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
-      {/* Pagination */}
       {pagination && pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between border-t pt-5">
+        <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             Page {pagination.page} of {pagination.totalPages}
           </p>
-
           <div className="flex gap-2">
-            <button
-              disabled={!pagination.hasPreviousPage}
-              onClick={() => setPage((current) => current - 1)}
-              className="rounded-lg border px-4 py-2 text-sm disabled:opacity-40"
-            >
+            <button disabled={!pagination.hasPreviousPage} onClick={() => setPage((c) => c - 1)} className={button}>
               Previous
             </button>
-
-            <button
-              disabled={!pagination.hasNextPage}
-              onClick={() => setPage((current) => current + 1)}
-              className="rounded-lg border px-4 py-2 text-sm disabled:opacity-40"
-            >
+            <button disabled={!pagination.hasNextPage} onClick={() => setPage((c) => c + 1)} className={button}>
               Next
             </button>
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }

@@ -24,5 +24,5 @@ export const generateSlug = async (title:string):Promise<string> =>{
 
     const suffix = randomBytes(4).toString("hex");
 
-    return `${baseSlug}-${suffix}`;
+    return `${baseSlug}-${suffix}+${Date.now()}`;
 }

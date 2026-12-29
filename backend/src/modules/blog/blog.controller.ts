@@ -28,6 +28,8 @@ import { redis } from "../../config/redis.js";
 export const createBlog = async (c: Context<AuthEnv>): Promise<Response> => {
     const authorId = Number(c.get("user").sub);
 
+    console.log()
+
     const data = await validateRequest(c, createBlogSchema);
 
     await validateBlogsRelations(
