@@ -19,6 +19,7 @@ import MessagesPage from "@/pages/MessagesPage";
 import ContactPage from "@/pages/ContactPage";
 import SettingsPage from "@/pages/SettingPage";
 import AIChatPage from "@/pages/AIChatPage";
+import CallHistoryPage from "@/pages/CallHistoryPage";
 
 export default function AppRoutes() {
     return (
@@ -55,7 +56,7 @@ export default function AppRoutes() {
 
                     <Route path="/ai" element={<AIChatPage />} />
 
-                    <Route path="/calls" element={<div>Video Calls</div>} />
+                    <Route path="/calls" element={<CallHistoryPage />} />
 
                 </Route>
 

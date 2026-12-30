@@ -1,11 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import {
-    Bot,
-    Send,
-    Sparkles,
-    UserRound,
-    MessageSquare,
-} from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowUp, RotateCcw, Sparkles, SquarePen } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,253 +15,174 @@ const suggestions = [
 ];
 
 function AnimatedText({ text }: { text: string }) {
-    const tokens = text.split(/(\s+)/);
-
     return (
-        <span>
-            {tokens.map((token, index) => {
-                if (/^\s+$/.test(token)) {
-                    return token;
-                }
-
-                return (
+        <>
+            {text.split(/(\s+)/).map((token, index) =>
+                /^\s+$/.test(token) ? (
+                    token
+                ) : (
                     <span
                         key={index}
                         className="word-reveal"
-                        style={{
-                            animationDelay: `${index * 30}ms`,
-                        }}
+                        // Capped so long replies don't take a minute to appear
+                        style={{ animationDelay: `${Math.min(index * 30, 1500)}ms` }}
                     >
                         {token}
                     </span>
-                );
-            })}
-        </span>
+                )
+            )}
+        </>
     );
 }
 
 export default function AIChatPage() {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [input, setInput] = useState("");
-
     const bottomRef = useRef<HTMLDivElement>(null);
 
-    const {
-        mutateAsync,
-        isPending,
-        isError,
-    } = useAIChat();
+    const { mutateAsync, isPending, isError } = useAIChat();
+    const isEmpty = messages.length === 0;
 
     useEffect(() => {
-        bottomRef.current?.scrollIntoView({
-            behavior: "smooth",
-        });
+        if (messages.length === 0) return;
+        bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }, [messages, isPending]);
 
-    const handleSend = async (text?: string) => {
-        const content = (text ?? input).trim();
-
-        if (!content || isPending) return;
-
-        const updatedMessages: ChatMessage[] = [
-            ...messages,
-            {
-                role: "user",
-                content,
-            },
-        ];
-
-        setMessages(updatedMessages);
-        setInput("");
-
+    const requestReply = async (history: ChatMessage[]) => {
         try {
-            const response = await mutateAsync(updatedMessages);
-
-            setMessages([
-                ...updatedMessages,
-                {
-                    role: "model",
-                    content: response,
-                },
-            ]);
+            const response = await mutateAsync(history);
+            setMessages([...history, { role: "model", content: response }]);
         } catch {
             // The mutation error is displayed below.
         }
     };
 
-    const handleKeyDown = (
-        event: React.KeyboardEvent<HTMLTextAreaElement>
-    ) => {
-        if (event.key === "Enter" && !event.shiftKey) {
+    const handleSend = (text?: string) => {
+        const content = (text ?? input).trim();
+        if (!content || isPending) return;
+
+        const history: ChatMessage[] = [...messages, { role: "user", content }];
+        setMessages(history);
+        setInput("");
+        void requestReply(history);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            void handleSend();
+            handleSend();
         }
     };
 
     return (
-        <main className="min-h-[calc(100vh-140px)] bg-background">
-            <div className="mx-auto flex max-w-5xl flex-col px-4 py-8">
-
-                <div className="mb-8 flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-                        <Sparkles size={24} />
-                    </div>
-
-                    <div>
-                        <h1 className="text-2xl font-bold">
-                            Kyro AI
-                        </h1>
-
-                        <p className="text-sm text-muted-foreground">
-                            Your intelligent writing and learning assistant.
-                        </p>
-                    </div>
+        <main className="mx-auto flex h-[calc(100dvh-80px)] min-h-125 max-w-3xl flex-col px-4">
+            <header className="flex items-center justify-between gap-3 border-b py-4">
+                <div>
+                    <h1 className="text-2xl font-semibold tracking-tighter">Kyro AI</h1>
+                    <p className="text-xs text-muted-foreground">Powered by Gemini</p>
                 </div>
 
-                {/* Chat area */}
-                <div className="flex min-h-137 flex-col rounded-2xl border bg-card">
+                {!isEmpty && (
+                    <Button
+                        variant="outline"
+                        className="rounded-full"
+                        disabled={isPending}
+                        onClick={() => setMessages([])}
+                    >
+                        <SquarePen className="size-4" />
+                        New chat
+                    </Button>
+                )}
+            </header>
 
-                    <div className="flex items-center gap-2 border-b px-5 py-4">
-                        <div className="h-2 w-2 rounded-full bg-green-500" />
+            <div className="min-h-0 flex-1 overflow-y-auto py-6">
+                {isEmpty ? (
+                    <div className="flex min-h-full flex-col justify-end">
+                        <h2 className="max-w-lg text-balance text-4xl font-semibold leading-none tracking-tighter md:text-5xl">
+                            What are you writing today?
+                        </h2>
+                        <p className="mt-3 text-muted-foreground">
+                            Ask a question, explore an idea or improve a draft.
+                        </p>
 
-                        <span className="text-sm font-medium">
-                            AI Assistant
-                        </span>
-
-                        <span className="ml-auto text-xs text-muted-foreground">
-                            Powered by Gemini
-                        </span>
-                    </div>
-
-                    <div className="flex-1 space-y-6 overflow-y-auto p-5">
-
-                        {/* Welcome screen */}
-                        {messages.length === 0 && (
-                            <div className="flex min-h-100 flex-col items-center justify-center text-center">
-
-                                <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                                    <Bot size={34} />
-                                </div>
-
-                                <h2 className="text-2xl font-bold">
-                                    How can I help you today?
-                                </h2>
-
-                                <p className="mt-2 max-w-md text-sm text-muted-foreground">
-                                    Ask questions, explore ideas, understand
-                                    technical concepts, or improve your blogs.
-                                </p>
-
-                                <div className="mt-8 grid w-full max-w-2xl gap-3 sm:grid-cols-2">
-                                    {suggestions.map((suggestion) => (
-                                        <button
-                                            key={suggestion}
-                                            onClick={() => void handleSend(suggestion)}
-                                            className="rounded-xl border p-4 text-left text-sm transition hover:border-primary hover:bg-primary/5"
-                                        >
-                                            <MessageSquare
-                                                size={18}
-                                                className="mb-3 text-primary"
-                                            />
-
-                                            {suggestion}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Messages */}
-                        {messages.map((message, index) => (
-                            <div
-                                key={index}
-                                className={`flex gap-3 ${message.role === "user"
-                                    ? "justify-end message-enter-user"
-                                    : "justify-start message-enter-ai"
-                                    }`}
-                            >
-                                {message.role === "model" && (
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                                        <Bot size={20} />
-                                    </div>
-                                )}
-
-                                <div
-                                    className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-sm leading-7 ${message.role === "user"
-                                        ? "bg-primary text-primary-foreground"
-                                        : "bg-muted"
-                                        }`}
+                        <div className="mt-8 divide-y border-y">
+                            {suggestions.map((suggestion) => (
+                                <button
+                                    key={suggestion}
+                                    type="button"
+                                    onClick={() => handleSend(suggestion)}
+                                    className="block w-full px-1 py-3 text-left text-sm transition-colors hover:bg-muted"
                                 >
-                                    {message.role === "model" ? (
+                                    {suggestion}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                ) : (
+                    <div className="space-y-6" aria-live="polite">
+                        {messages.map((message, index) =>
+                            message.role === "user" ? (
+                                <div key={index} className="message-enter-user flex justify-end">
+                                    <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-muted px-4 py-2.5 text-sm leading-6">
+                                        {message.content}
+                                    </p>
+                                </div>
+                            ) : (
+                                <div key={index} className="message-enter-ai flex gap-3">
+                                    <Sparkles className="mt-1.5 size-4 shrink-0" aria-label="Kyro AI" />
+                                    <div className="min-w-0 whitespace-pre-wrap break-words leading-7">
                                         <AnimatedText text={message.content} />
-                                    ) : (
-                                        message.content
-                                    )}
-                                </div>
-
-                                {message.role === "user" && (
-                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted">
-                                        <UserRound size={20} />
                                     </div>
-                                )}
-                            </div>
-                        ))}
-
-                        {/* Loading */}
-                        {isPending && (
-                            <div className="flex items-center gap-3">
-                                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                                    <Bot size={20} />
                                 </div>
-
-                                <div className="rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
-                                    Kyro is thinking...
-                                </div>
-                            </div>
+                            )
                         )}
 
-                        {/* Error */}
-                        {isError && !isPending && (
-                            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-                                Something went wrong while generating
-                                the response. Please try sending your
-                                message again.
+                        {isPending && (
+                            <p role="status" className="flex animate-pulse items-center gap-3 text-sm text-muted-foreground">
+                                <Sparkles className="size-4" />
+                                Kyro is thinking...
+                            </p>
+                        )}
+
+                        {isError && !isPending && messages[messages.length - 1].role === "user" && (
+                            <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive">
+                                Couldn’t generate a response.
+                                <Button variant="outline" size="sm" onClick={() => void requestReply(messages)}>
+                                    <RotateCcw className="size-3.5" />
+                                    Try again
+                                </Button>
                             </div>
                         )}
 
                         <div ref={bottomRef} />
                     </div>
+                )}
+            </div>
 
-                    {/* Input */}
-                    <div className="border-t p-4">
-                        <div className="flex items-end gap-3 rounded-xl border bg-background p-2">
-
-                            <Textarea
-                                value={input}
-                                onChange={(event) =>
-                                    setInput(event.target.value)
-                                }
-                                onKeyDown={handleKeyDown}
-                                placeholder="Message Kyro AI..."
-                                rows={1}
-                                className="max-h-36 min-h-10 resize-none border-0 shadow-none focus-visible:ring-0"
-                            />
-
-                            <Button
-                                size="icon"
-                                onClick={() => void handleSend()}
-                                disabled={!input.trim() || isPending}
-                                className="shrink-0"
-                            >
-                                <Send size={18} />
-                            </Button>
-                        </div>
-
-                        <p className="mt-2 text-center text-xs text-muted-foreground">
-                            Enter to send · Shift + Enter for a new line
-                        </p>
-                    </div>
+            <div className="pb-4">
+                <div className="flex items-end gap-2 rounded-3xl border bg-background p-2 focus-within:border-foreground/50">
+                    <Textarea
+                        value={input}
+                        onChange={(event) => setInput(event.target.value)}
+                        onKeyDown={handleKeyDown}
+                        placeholder="Message Kyro AI..."
+                        aria-label="Message Kyro AI"
+                        rows={1}
+                        className="max-h-36 min-h-10 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
+                    />
+                    <Button
+                        size="icon"
+                        aria-label="Send message"
+                        onClick={() => handleSend()}
+                        disabled={!input.trim() || isPending}
+                        className="shrink-0 rounded-full"
+                    >
+                        <ArrowUp className="size-4" />
+                    </Button>
                 </div>
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                    Enter to send, Shift + Enter for a new line
+                </p>
             </div>
         </main>
     );

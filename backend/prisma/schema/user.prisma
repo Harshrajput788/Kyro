@@ -14,4 +14,7 @@ model User {
 
   conversationMembers ConversationMember[]
   sentMessages        Message[]
+
+  initiatedCalls Call[] @relation("CallInitiator")
+  receivedCalls  Call[] @relation("CallReceiver")
 }

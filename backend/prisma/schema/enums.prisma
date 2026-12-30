@@ -31,3 +31,18 @@ enum MessageStatus {
   DELIVERED
   READ
 }
+
+enum CallStatus {
+  RINGING
+  ONGOING
+  COMPLETED
+  REJECTED
+  MISSED
+  FAILED
+  CANCELLED
+}
+
+enum CallType {
+  AUDIO
+  VIDEO
+}

@@ -1,0 +1,24 @@
+model Call {
+  id           Int        @id @default(autoincrement())
+  socketCallId String     @unique
+
+  callerId     Int
+  receiverId   Int
+
+  type         CallType
+  status       CallStatus @default(RINGING)
+
+  startedAt    DateTime?
+  endedAt      DateTime?
+  duration     Int        @default(0)
+
+  createdAt    DateTime   @default(now())
+
+  caller       User       @relation("CallInitiator", fields: [callerId], references: [id], onDelete: Cascade)
+  receiver     User       @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@index([callerId, createdAt])
+  @@index([receiverId, createdAt])
+  @@index([status, createdAt])
+  @@index([type, createdAt])
+}

@@ -9,6 +9,7 @@ import tag from "../modules/tag/tag.routes.js";
 import conversation from "../modules/conversation/conversation.routes.js";
 import user from "../modules/user/user.routes.js";
 import ai from "../modules/ai/ai.routes.js";
+import call from "../modules/call/call.routes.js";
 
 const router = new Hono();
 
@@ -19,7 +20,8 @@ router.route("/user",user);
 router.route("/blog",blog);
 router.route("/category",category);
 router.route("/tag",tag);
-router.route("/conversation",conversation)
+router.route("/conversation",conversation);
+router.route("/call",call);
 router.route("/ai",ai);
 
 export default router;

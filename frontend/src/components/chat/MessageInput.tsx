@@ -1,65 +1,74 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { Send } from "lucide-react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+    type KeyboardEvent,
+} from "react";
+import { ArrowUp } from "lucide-react";
 
 interface MessageInputProps {
     onSend: (content: string) => void;
     disabled?: boolean;
 }
 
-export default function MessageInput({
-    onSend,
-    disabled = false,
-}: MessageInputProps) {
+export default function MessageInput({ onSend, disabled = false }: MessageInputProps) {
     const [content, setContent] = useState("");
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const canSend = !disabled && content.trim().length > 0;
 
-    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
+    // Grow with the text, up to the max height
+    useEffect(() => {
+        const element = textareaRef.current;
+        if (!element) return;
+        element.style.height = "auto";
+        element.style.height = `${element.scrollHeight}px`;
+    }, [content]);
 
-        const trimmedContent = content.trim();
-
-        if (!trimmedContent || disabled) return;
-
-        onSend(trimmedContent);
+    const send = () => {
+        if (!canSend) return;
+        onSend(content.trim());
         setContent("");
     };
 
+    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        send();
+    };
+
     const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-        if (event.key === "Enter" && !event.shiftKey) {
+        // Don't send while an input method is still composing a word
+        if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-
-            const trimmedContent = content.trim();
-
-            if (!trimmedContent || disabled) return;
-
-            onSend(trimmedContent);
-            setContent("");
+            send();
         }
     };
 
     return (
-        <form
-            onSubmit={handleSubmit}
-            className="flex items-end gap-3 border-t bg-background p-3"
-        >
-            <textarea
-                value={content}
-                onChange={(event) => setContent(event.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder="Write a message..."
-                rows={1}
-                maxLength={5000}
-                disabled={disabled}
-                className="max-h-32 min-h-11 flex-1 resize-none rounded-xl border bg-background px-4 py-3 text-sm outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-50"
-            />
+        <form onSubmit={handleSubmit} className="p-3">
+            <div className="flex items-end gap-2 rounded-3xl border bg-background p-1.5 focus-within:border-foreground/50">
+                {/* Stays enabled while sending so it keeps focus */}
+                <textarea
+                    ref={textareaRef}
+                    value={content}
+                    onChange={(event) => setContent(event.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder="Write a message..."
+                    aria-label="Message"
+                    rows={1}
+                    maxLength={5000}
+                    className="max-h-32 min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-sm leading-5 outline-none"
+                />
 
-            <button
-                type="submit"
-                disabled={disabled || !content.trim()}
-                aria-label="Send message"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-                <Send size={18} />
-            </button>
+                <button
+                    type="submit"
+                    disabled={!canSend}
+                    aria-label="Send message"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                    <ArrowUp className="size-4" />
+                </button>
+            </div>
         </form>
     );
 }

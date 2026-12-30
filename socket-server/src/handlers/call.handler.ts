@@ -2,6 +2,7 @@ import type { Server, Socket } from "socket.io";
 
 import { verifyConversationMembership } from "../services/conversation.service.js";
 import { callService } from "../services/call.service.js";
+import { backendApi } from "../services/backendApi.service.js";
 
 import type {
     CallInitiatePayload,
@@ -15,6 +16,13 @@ const callTimers = new Map<
     ReturnType<typeof setTimeout>
 >();
 
+type FinalCallStatus =
+    | "COMPLETED"
+    | "REJECTED"
+    | "MISSED"
+    | "FAILED"
+    | "CANCELLED";
+
 const clearCallTimer = (callId: string) => {
     const timer = callTimers.get(callId);
 
@@ -22,6 +30,29 @@ const clearCallTimer = (callId: string) => {
         clearTimeout(timer);
         callTimers.delete(callId);
     }
+};
+
+const emitCallError = (
+    socket: Socket,
+    message: string,
+    code?: string
+) => {
+    socket.emit("call:error", {
+        message,
+        ...(code ? { code } : {}),
+    });
+};
+
+const logCallError = (
+    action: string,
+    error: unknown
+) => {
+    console.error(
+        `[CALL] ${action}:`,
+        error instanceof Error
+            ? error.message
+            : error
+    );
 };
 
 export const registerCallHandlers = (
@@ -35,6 +66,8 @@ export const registerCallHandlers = (
     socket.on(
         "call:initiate",
         async (data: CallInitiatePayload) => {
+            let createdCallId: string | null = null;
+
             try {
                 const {
                     conversationId,
@@ -54,12 +87,14 @@ export const registerCallHandlers = (
                     receiverId === callerId ||
                     !["AUDIO", "VIDEO"].includes(callType)
                 ) {
-                    socket.emit("call:error", {
-                        message: "Invalid call details",
-                    });
+                    emitCallError(
+                        socket,
+                        "Invalid call details"
+                    );
                     return;
                 }
 
+                // Verify both users belong to the conversation.
                 const [callerIsMember, receiverIsMember] =
                     await Promise.all([
                         verifyConversationMembership(
@@ -73,12 +108,14 @@ export const registerCallHandlers = (
                     ]);
 
                 if (!callerIsMember || !receiverIsMember) {
-                    socket.emit("call:error", {
-                        message: "Unauthorized call request",
-                    });
+                    emitCallError(
+                        socket,
+                        "Unauthorized call request"
+                    );
                     return;
                 }
 
+                // Create the in-memory call.
                 const call = callService.createCall({
                     conversationId,
                     callerId,
@@ -87,57 +124,84 @@ export const registerCallHandlers = (
                 });
 
                 if (!call) {
-                    socket.emit("call:error", {
-                        code: "CALL_BUSY",
-                        message:
-                            "You or the other user is already in an active call.",
-                    });
-
+                    emitCallError(
+                        socket,
+                        "You or the other user is already in an active call.",
+                        "CALL_BUSY"
+                    );
                     return;
                 }
 
-                // Start unanswered-call timeout
-                const timer = setTimeout(() => {
-                    const activeCall = callService.getCall(
-                        call.callId
-                    );
+                createdCallId = call.callId;
 
-                    if (
-                        !activeCall ||
-                        activeCall.status !== "RINGING"
-                    ) {
+                // Persist the call before notifying users.
+                await backendApi.initiateCall({
+                    socketCallId: call.callId,
+                    callerId: call.callerId,
+                    receiverId: call.receiverId,
+                    type: call.callType,
+                });
+
+                // Start unanswered-call timeout.
+                const timer = setTimeout(async () => {
+                    try {
+                        const activeCall = callService.getCall(
+                            call.callId
+                        );
+
+                        if (
+                            !activeCall ||
+                            activeCall.status !== "RINGING"
+                        ) {
+                            callTimers.delete(call.callId);
+                            return;
+                        }
+
+                        // Remove the call from active memory.
+                        const expiredCall = callService.endCall(
+                            call.callId,
+                            activeCall.callerId
+                        );
+
                         callTimers.delete(call.callId);
-                        return;
+
+                        if (!expiredCall) return;
+
+                        // Persist missed status.
+                        try {
+                            await backendApi.updateCallStatus(
+                                expiredCall.callId,
+                                "MISSED"
+                            );
+                        } catch (error) {
+                            logCallError(
+                                `Failed to persist missed call ${expiredCall.callId}`,
+                                error
+                            );
+                        }
+
+                        const payload = {
+                            callId: expiredCall.callId,
+                            callerId: expiredCall.callerId,
+                            receiverId: expiredCall.receiverId,
+                        };
+
+                        io.to(`user:${expiredCall.callerId}`).emit(
+                            "call:timeout",
+                            payload
+                        );
+
+                        io.to(`user:${expiredCall.receiverId}`).emit(
+                            "call:timeout",
+                            payload
+                        );
+
+                        console.log(
+                            `[CALL] Call ${expiredCall.callId} timed out`
+                        );
+                    } catch (error) {
+                        logCallError("Timeout error", error);
                     }
-
-                    const expiredCall = callService.endCall(
-                        call.callId,
-                        activeCall.callerId
-                    );
-
-                    callTimers.delete(call.callId);
-
-                    if (!expiredCall) return;
-
-                    const payload = {
-                        callId: expiredCall.callId,
-                        callerId: expiredCall.callerId,
-                        receiverId: expiredCall.receiverId,
-                    };
-
-                    io.to(`user:${expiredCall.callerId}`).emit(
-                        "call:timeout",
-                        payload
-                    );
-
-                    io.to(`user:${expiredCall.receiverId}`).emit(
-                        "call:timeout",
-                        payload
-                    );
-
-                    console.log(
-                        `[CALL] Call ${expiredCall.callId} timed out`
-                    );
                 }, CALL_TIMEOUT_MS);
 
                 callTimers.set(call.callId, timer);
@@ -149,11 +213,13 @@ export const registerCallHandlers = (
                     callType: call.callType,
                 };
 
+                // Notify receiver.
                 io.to(`user:${receiverId}`).emit(
                     "call:incoming",
                     incomingCall
                 );
 
+                // Notify caller.
                 socket.emit("call:outgoing", {
                     callId: call.callId,
                     receiverId,
@@ -165,11 +231,41 @@ export const registerCallHandlers = (
                     `[CALL] User ${callerId} initiated ${callType} call to ${receiverId}`
                 );
             } catch (error) {
-                console.error("[CALL] Initiation error:", error);
+                logCallError("Initiation error", error);
 
-                socket.emit("call:error", {
-                    message: "Unable to initiate call",
-                });
+                if (createdCallId) {
+                    const call = callService.getCall(
+                        createdCallId
+                    );
+
+                    if (call) {
+                        callService.endCall(
+                            createdCallId,
+                            call.callerId
+                        );
+                    }
+
+                    clearCallTimer(createdCallId);
+
+                    // Best-effort cleanup in PostgreSQL.
+                    try {
+                        await backendApi.updateCallStatus(
+                            createdCallId,
+                            "FAILED"
+                        );
+                    } catch (persistenceError) {
+                        logCallError(
+                            `Failed to clean up call ${createdCallId}`,
+                            persistenceError
+                        );
+                    }
+                }
+
+                emitCallError(
+                    socket,
+                    "Unable to initiate call. Please try again.",
+                    "CALL_INITIATION_FAILED"
+                );
             }
         }
     );
@@ -177,15 +273,13 @@ export const registerCallHandlers = (
     // Accept a call
     socket.on(
         "call:accept",
-        (data: { callId: string }) => {
+        async (data: { callId: string }) => {
             try {
                 if (
                     typeof data?.callId !== "string" ||
                     !data.callId.trim()
                 ) {
-                    socket.emit("call:error", {
-                        message: "Invalid call ID",
-                    });
+                    emitCallError(socket, "Invalid call ID");
                     return;
                 }
 
@@ -195,14 +289,55 @@ export const registerCallHandlers = (
                 );
 
                 if (!call) {
-                    socket.emit("call:error", {
-                        message: "Call not found or cannot be accepted",
-                    });
+                    emitCallError(
+                        socket,
+                        "Call not found or cannot be accepted"
+                    );
+                    return;
+                }
+
+                // Persist acceptance.
+                try {
+                    await backendApi.updateCallStatus(
+                        call.callId,
+                        "ONGOING"
+                    );
+                } catch (error) {
+                    logCallError(
+                        "Failed to persist call acceptance",
+                        error
+                    );
+
+                    callService.endCall(
+                        call.callId,
+                        currentUserId
+                    );
+
+                    clearCallTimer(call.callId);
+
+                    try {
+                        await backendApi.updateCallStatus(
+                            call.callId,
+                            "FAILED"
+                        );
+                    } catch (persistenceError) {
+                        logCallError(
+                            "Failed to mark call as failed",
+                            persistenceError
+                        );
+                    }
+
+                    emitCallError(
+                        socket,
+                        "Unable to accept call. Please try again."
+                    );
+
                     return;
                 }
 
                 clearCallTimer(call.callId);
 
+                // Notify caller.
                 io.to(`user:${call.callerId}`).emit(
                     "call:accepted",
                     {
@@ -219,11 +354,12 @@ export const registerCallHandlers = (
                     `[CALL] User ${currentUserId} accepted call ${call.callId}`
                 );
             } catch (error) {
-                console.error("[CALL] Accept error:", error);
+                logCallError("Accept error", error);
 
-                socket.emit("call:error", {
-                    message: "Unable to accept call",
-                });
+                emitCallError(
+                    socket,
+                    "Unable to accept call"
+                );
             }
         }
     );
@@ -231,15 +367,13 @@ export const registerCallHandlers = (
     // Reject a call
     socket.on(
         "call:reject",
-        (data: { callId: string }) => {
+        async (data: { callId: string }) => {
             try {
                 if (
                     typeof data?.callId !== "string" ||
                     !data.callId.trim()
                 ) {
-                    socket.emit("call:error", {
-                        message: "Invalid call ID",
-                    });
+                    emitCallError(socket, "Invalid call ID");
                     return;
                 }
 
@@ -252,11 +386,18 @@ export const registerCallHandlers = (
                     existingCall.receiverId !== currentUserId ||
                     existingCall.status !== "RINGING"
                 ) {
-                    socket.emit("call:error", {
-                        message: "Call not found or cannot be rejected",
-                    });
+                    emitCallError(
+                        socket,
+                        "Call not found or cannot be rejected"
+                    );
                     return;
                 }
+
+                // Persist rejection.
+                await backendApi.updateCallStatus(
+                    existingCall.callId,
+                    "REJECTED"
+                );
 
                 const call = callService.endCall(
                     data.callId,
@@ -264,9 +405,10 @@ export const registerCallHandlers = (
                 );
 
                 if (!call) {
-                    socket.emit("call:error", {
-                        message: "Unable to reject call",
-                    });
+                    emitCallError(
+                        socket,
+                        "Unable to reject call"
+                    );
                     return;
                 }
 
@@ -288,11 +430,12 @@ export const registerCallHandlers = (
                     `[CALL] User ${currentUserId} rejected call ${call.callId}`
                 );
             } catch (error) {
-                console.error("[CALL] Reject error:", error);
+                logCallError("Reject error", error);
 
-                socket.emit("call:error", {
-                    message: "Unable to reject call",
-                });
+                emitCallError(
+                    socket,
+                    "Unable to reject call"
+                );
             }
         }
     );
@@ -305,7 +448,9 @@ export const registerCallHandlers = (
             offer: RTCSessionDescriptionInit;
         }) => {
             try {
-                const call = callService.getCall(data?.callId);
+                const call = callService.getCall(
+                    data?.callId
+                );
 
                 if (
                     !call ||
@@ -315,9 +460,10 @@ export const registerCallHandlers = (
                     data.offer.type !== "offer" ||
                     typeof data.offer.sdp !== "string"
                 ) {
-                    socket.emit("call:error", {
-                        message: "Invalid call offer",
-                    });
+                    emitCallError(
+                        socket,
+                        "Invalid call offer"
+                    );
                     return;
                 }
 
@@ -329,11 +475,12 @@ export const registerCallHandlers = (
                     }
                 );
             } catch (error) {
-                console.error("[CALL] Offer error:", error);
+                logCallError("Offer error", error);
 
-                socket.emit("call:error", {
-                    message: "Unable to send call offer",
-                });
+                emitCallError(
+                    socket,
+                    "Unable to send call offer"
+                );
             }
         }
     );
@@ -346,7 +493,9 @@ export const registerCallHandlers = (
             answer: RTCSessionDescriptionInit;
         }) => {
             try {
-                const call = callService.getCall(data?.callId);
+                const call = callService.getCall(
+                    data?.callId
+                );
 
                 if (
                     !call ||
@@ -356,9 +505,10 @@ export const registerCallHandlers = (
                     data.answer.type !== "answer" ||
                     typeof data.answer.sdp !== "string"
                 ) {
-                    socket.emit("call:error", {
-                        message: "Invalid call answer",
-                    });
+                    emitCallError(
+                        socket,
+                        "Invalid call answer"
+                    );
                     return;
                 }
 
@@ -370,11 +520,12 @@ export const registerCallHandlers = (
                     }
                 );
             } catch (error) {
-                console.error("[CALL] Answer error:", error);
+                logCallError("Answer error", error);
 
-                socket.emit("call:error", {
-                    message: "Unable to send call answer",
-                });
+                emitCallError(
+                    socket,
+                    "Unable to send call answer"
+                );
             }
         }
     );
@@ -387,7 +538,9 @@ export const registerCallHandlers = (
             candidate: RTCIceCandidateInit;
         }) => {
             try {
-                const call = callService.getCall(data?.callId);
+                const call = callService.getCall(
+                    data?.callId
+                );
 
                 if (
                     !call ||
@@ -399,9 +552,10 @@ export const registerCallHandlers = (
                     !data.candidate ||
                     typeof data.candidate.candidate !== "string"
                 ) {
-                    socket.emit("call:error", {
-                        message: "Invalid ICE candidate",
-                    });
+                    emitCallError(
+                        socket,
+                        "Invalid ICE candidate"
+                    );
                     return;
                 }
 
@@ -418,14 +572,15 @@ export const registerCallHandlers = (
                     }
                 );
             } catch (error) {
-                console.error(
-                    "[CALL] ICE candidate error:",
+                logCallError(
+                    "ICE candidate error",
                     error
                 );
 
-                socket.emit("call:error", {
-                    message: "Unable to exchange ICE candidate",
-                });
+                emitCallError(
+                    socket,
+                    "Unable to exchange ICE candidate"
+                );
             }
         }
     );
@@ -433,17 +588,44 @@ export const registerCallHandlers = (
     // End a call manually or after media failure
     socket.on(
         "call:end",
-        (data: { callId: string }) => {
+        async (data: { callId: string }) => {
             try {
                 if (
                     typeof data?.callId !== "string" ||
                     !data.callId.trim()
                 ) {
-                    socket.emit("call:error", {
-                        message: "Invalid call ID",
-                    });
+                    emitCallError(socket, "Invalid call ID");
                     return;
                 }
+
+                const existingCall = callService.getCall(
+                    data.callId
+                );
+
+                if (
+                    !existingCall ||
+                    (
+                        existingCall.callerId !== currentUserId &&
+                        existingCall.receiverId !== currentUserId
+                    )
+                ) {
+                    emitCallError(
+                        socket,
+                        "Call not found or unauthorized"
+                    );
+                    return;
+                }
+
+                const finalStatus: FinalCallStatus =
+                    existingCall.status === "ACCEPTED"
+                        ? "COMPLETED"
+                        : "CANCELLED";
+
+                // Persist before removing active call.
+                await backendApi.updateCallStatus(
+                    existingCall.callId,
+                    finalStatus
+                );
 
                 const call = callService.endCall(
                     data.callId,
@@ -451,9 +633,10 @@ export const registerCallHandlers = (
                 );
 
                 if (!call) {
-                    socket.emit("call:error", {
-                        message: "Call not found or unauthorized",
-                    });
+                    emitCallError(
+                        socket,
+                        "Unable to end call"
+                    );
                     return;
                 }
 
@@ -478,31 +661,67 @@ export const registerCallHandlers = (
                 });
 
                 console.log(
-                    `[CALL] User ${currentUserId} ended call ${call.callId}`
+                    `[CALL] User ${currentUserId} ended call ${call.callId} (${finalStatus})`
                 );
             } catch (error) {
-                console.error("[CALL] End error:", error);
+                logCallError("End error", error);
 
-                socket.emit("call:error", {
-                    message: "Unable to end call",
-                });
+                emitCallError(
+                    socket,
+                    "Unable to end call"
+                );
             }
         }
     );
 };
 
 // Called when a user's LAST socket disconnects
-export const handleUserDisconnect = (
+export const handleUserDisconnect = async (
     io: Server,
     userId: string
 ) => {
     const disconnectedUserId = Number(userId);
+
+    if (
+        !Number.isSafeInteger(disconnectedUserId) ||
+        disconnectedUserId <= 0
+    ) {
+        return;
+    }
 
     const activeCalls = callService.getCallsForUser(
         disconnectedUserId
     );
 
     for (const activeCall of activeCalls) {
+        clearCallTimer(activeCall.callId);
+
+        let finalStatus: FinalCallStatus;
+
+        if (activeCall.status === "ACCEPTED") {
+            finalStatus = "FAILED";
+        } else if (
+            activeCall.callerId === disconnectedUserId
+        ) {
+            finalStatus = "CANCELLED";
+        } else {
+            finalStatus = "MISSED";
+        }
+
+        // Persist disconnect status.
+        try {
+            await backendApi.updateCallStatus(
+                activeCall.callId,
+                finalStatus
+            );
+        } catch (error) {
+            logCallError(
+                `Failed to persist disconnect status for ${activeCall.callId}`,
+                error
+            );
+        }
+
+        // Always clean up in-memory state.
         const endedCall = callService.endCall(
             activeCall.callId,
             disconnectedUserId
@@ -510,21 +729,22 @@ export const handleUserDisconnect = (
 
         if (!endedCall) continue;
 
-        clearCallTimer(endedCall.callId);
-
         const otherUserId =
             endedCall.callerId === disconnectedUserId
                 ? endedCall.receiverId
                 : endedCall.callerId;
 
-        io.to(`user:${otherUserId}`).emit("call:ended", {
-            callId: endedCall.callId,
-            endedBy: disconnectedUserId,
-            reason: "DISCONNECTED",
-        });
+        io.to(`user:${otherUserId}`).emit(
+            "call:ended",
+            {
+                callId: endedCall.callId,
+                endedBy: disconnectedUserId,
+                reason: "DISCONNECTED",
+            }
+        );
 
         console.log(
-            `[CALL] Call ${endedCall.callId} ended because user ${disconnectedUserId} disconnected`
+            `[CALL] Call ${endedCall.callId} ended because user ${disconnectedUserId} disconnected (${finalStatus})`
         );
     }
 };
