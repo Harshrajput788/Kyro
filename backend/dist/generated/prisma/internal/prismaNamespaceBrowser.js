@@ -41,6 +41,7 @@ export const AnyNull = runtime.AnyNull;
 export const ModelName = {
     Blog: 'Blog',
     BlogTag: 'BlogTag',
+    Call: 'Call',
     Category: 'Category',
     Conversation: 'Conversation',
     ConversationMember: 'ConversationMember',
@@ -84,6 +85,18 @@ export const BlogTagScalarFieldEnum = {
     blogId: 'blogId',
     tagId: 'tagId'
 };
+export const CallScalarFieldEnum = {
+    id: 'id',
+    socketCallId: 'socketCallId',
+    callerId: 'callerId',
+    receiverId: 'receiverId',
+    type: 'type',
+    status: 'status',
+    startedAt: 'startedAt',
+    endedAt: 'endedAt',
+    duration: 'duration',
+    createdAt: 'createdAt'
+};
 export const CategoryScalarFieldEnum = {
     id: 'id',
     name: 'name',
@@ -106,6 +119,7 @@ export const MessageScalarFieldEnum = {
     id: 'id',
     conversationId: 'conversationId',
     senderId: 'senderId',
+    clientMessageId: 'clientMessageId',
     content: 'content',
     mediaUrl: 'mediaUrl',
     mediaPublicId: 'mediaPublicId',

@@ -17,6 +17,7 @@ import { getPagination, getPaginationMeta } from "../../utils/pagination.js";
 import { redis } from "../../config/redis.js";
 export const createBlog = async (c) => {
     const authorId = Number(c.get("user").sub);
+    console.log();
     const data = await validateRequest(c, createBlogSchema);
     await validateBlogsRelations(data.categoryId, data.tagIds);
     const { tagIds, ...blogData } = data;

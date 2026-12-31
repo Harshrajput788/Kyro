@@ -19,6 +19,6 @@ export const generateSlug = async (title) => {
         return baseSlug;
     }
     const suffix = randomBytes(4).toString("hex");
-    return `${baseSlug}-${suffix}`;
+    return `${baseSlug}-${suffix}+${Date.now()}`;
 };
 //# sourceMappingURL=generateSlug.js.map

@@ -5,9 +5,9 @@ import { env } from "./env.js";
 
 const adapter = new PrismaPg({
     connectionString: env.DATABASE_URL,
-    max: 10,
-    min: 1,
-    idleTimeoutMillis: 60_000,
+    max: 3,
+    min: 0,
+    idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000
@@ -25,8 +25,7 @@ export const connectDatabase = async () => {
     await prisma.$queryRaw`SELECT 1`;
 
     console.log(
-        `PostgreSQL connected in ${
-            (performance.now() - start).toFixed(2)
+        `PostgreSQL connected in ${(performance.now() - start).toFixed(2)
         } ms`
     );
 };

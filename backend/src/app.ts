@@ -39,7 +39,7 @@ app.use(
 app.use("*",csrfProtection)
 app.use("*",originProtection);
 
-app.route("api",router)
+app.route("/api", router);
 app.onError(errorHandler);
 app.notFound((c) => {
   return c.json(

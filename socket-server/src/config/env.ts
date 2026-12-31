@@ -30,4 +30,4 @@ if (!parsed.success) {
   throw new Error("Environment validation failed");
 }
 
-export const env = envSchema.parse(process.env);
+export const env = parsed.data;

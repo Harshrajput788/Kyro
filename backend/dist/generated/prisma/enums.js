@@ -35,4 +35,17 @@ export const MessageStatus = {
     DELIVERED: 'DELIVERED',
     READ: 'READ'
 };
+export const CallStatus = {
+    RINGING: 'RINGING',
+    ONGOING: 'ONGOING',
+    COMPLETED: 'COMPLETED',
+    REJECTED: 'REJECTED',
+    MISSED: 'MISSED',
+    FAILED: 'FAILED',
+    CANCELLED: 'CANCELLED'
+};
+export const CallType = {
+    AUDIO: 'AUDIO',
+    VIDEO: 'VIDEO'
+};
 //# sourceMappingURL=enums.js.map

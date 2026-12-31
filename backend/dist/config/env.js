@@ -4,6 +4,7 @@ const envSchema = z.object({
     NODE_ENV: z
         .enum(["development", "production", "test"])
         .default("development"),
+    SOCKET_INTERNAL_SECRET: z.string().min(32),
     PORT: z.coerce.number().int().positive().default(3000),
     CLIENT_URL: z.string().url(),
     DATABASE_URL: z.string().min(1),
@@ -19,7 +20,7 @@ const envSchema = z.object({
     CLOUDINARY_API_KEY: z.string().optional(),
     PASSWORD_RESET_SECRET: z.string().min(32),
     CLOUDINARY_API_SECRET: z.string().optional(),
-    OPENAI_API_KEY: z.string().optional(),
+    GEMINI_API_KEY: z.string().min(1),
 });
 const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {

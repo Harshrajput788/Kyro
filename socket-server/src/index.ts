@@ -19,7 +19,30 @@ import {
     handleUserDisconnect,
 } from "./handlers/call.handler.js";
 
-const httpServer = createServer();
+const httpServer = createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/health") {
+        res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store",
+        });
+
+        res.end(JSON.stringify({
+            success: true,
+            service: "socket-server",
+        }));
+
+        return;
+    }
+
+    res.writeHead(404, {
+        "Content-Type": "application/json",
+    });
+
+    res.end(JSON.stringify({
+        success: false,
+        message: "Not found",
+    }));
+});
 
 const io = new Server(httpServer, {
     cors: {
@@ -368,4 +391,54 @@ async function startServer() {
 startServer().catch((error) => {
     console.error("Server startup failed:", error);
     process.exit(1);
+});
+
+
+let isShuttingDown = false;
+
+async function shutdown(signal: NodeJS.Signals) {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
+    console.log(`${signal} received. Shutting down Socket.IO server...`);
+
+    const forceShutdownTimer = setTimeout(() => {
+        console.error("Graceful shutdown timed out. Forcing process exit.");
+        process.exit(1);
+    }, 10000);
+
+    forceShutdownTimer.unref();
+
+    try {
+        await new Promise<void>((resolve, reject) => {
+            io.close((error?: Error) => {
+                if (error) {
+                    reject(error);
+                    return;
+                }
+
+                resolve();
+            });
+        });
+
+        if (redis.status !== "end") {
+            await redis.quit();
+        }
+
+        clearTimeout(forceShutdownTimer);
+        console.log("Socket.IO server shut down cleanly.");
+        process.exit(0);
+    } catch (error) {
+        clearTimeout(forceShutdownTimer);
+        console.error("Error during graceful shutdown:", error);
+        process.exit(1);
+    }
+}
+
+process.on("SIGTERM", () => {
+    void shutdown("SIGTERM");
+});
+
+process.on("SIGINT", () => {
+    void shutdown("SIGINT");
 });

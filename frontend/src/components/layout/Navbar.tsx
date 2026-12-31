@@ -8,6 +8,7 @@ import {
     LogOut,
     Bot,
     MailCheck,
+    Tag,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -99,6 +100,13 @@ export default function Navbar() {
                 path: "/verify-email",
                 icon: MailCheck
             }]),
+        ...(user?.role === "ADMIN"
+            ? [{
+                label: "Admin Taxonomy",
+                path: "/admin/taxonomy",
+                icon: Tag
+            }]
+            : []),
         {
             label: "Settings",
             path: "/settings",

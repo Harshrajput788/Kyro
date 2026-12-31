@@ -310,13 +310,8 @@ export const verifyEmail = async (c) => {
     });
     await invalidateUserCache(updatedUser.id);
     const accessToken = await generateAccessToken(updatedUser.id, updatedUser.role, updatedUser.isVerified);
-    setCookie(c, "accessToken", accessToken, {
-        httpOnly: true,
-        secure: env.NODE_ENV === "production",
-        sameSite: "Lax",
-        maxAge: 15 * 60,
-        path: "/"
-    });
+    const { refreshToken, expiresAt } = await generateRefreshToken(user.id);
+    setAuthCookies(c, accessToken, refreshToken, expiresAt);
     try {
         await sendEmail({
             to: updatedUser.email,

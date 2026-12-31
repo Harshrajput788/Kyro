@@ -20,25 +20,34 @@ import ContactPage from "@/pages/ContactPage";
 import SettingsPage from "@/pages/SettingPage";
 import AIChatPage from "@/pages/AIChatPage";
 import CallHistoryPage from "@/pages/CallHistoryPage";
+import AdminTaxonomyPage from "@/pages/AdminTaxonomyPage";
+import AdminRoute from "./AdminRouter";
 
 export default function AppRoutes() {
     return (
         <Routes>
 
             <Route element={<MainLayout />} >
-                <Route path="/" element={<HomePage/>} />
+                <Route path="/" element={<HomePage />} />
 
-                <Route path="/about" element={<AboutPage/>} />
+                <Route path="/about" element={<AboutPage />} />
+
+                <Route element={<AdminRoute />}>
+                    <Route
+                        path="/admin/taxonomy"
+                        element={<AdminTaxonomyPage />}
+                    />
+                </Route>
 
                 <Route path="/contact" element={<ContactPage />} />
 
                 <Route path="/blog/:slug" element={<BlogDetailsPage />} />
 
-                <Route path="/profile/:username" element={<PublicProfilePage/>} />
+                <Route path="/profile/:username" element={<PublicProfilePage />} />
 
                 <Route element={<ProtectedRoute />}>
 
-                    <Route path="/profile/me" element={<MyProfilePage/>} />
+                    <Route path="/profile/me" element={<MyProfilePage />} />
 
                     <Route path="/settings" element={<SettingsPage />} />
 
@@ -52,7 +61,7 @@ export default function AppRoutes() {
 
                     <Route path="/blog/edit/:id" element={<EditBlogPage />} />
 
-                    <Route path="/messages" element={<MessagesPage/>} />
+                    <Route path="/messages" element={<MessagesPage />} />
 
                     <Route path="/ai" element={<AIChatPage />} />
 

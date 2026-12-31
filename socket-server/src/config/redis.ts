@@ -1,15 +1,11 @@
-import "dotenv/config"
 import { Redis } from "ioredis";
+import { env } from "./env.js";
 
-export const redis = new Redis(
-  process.env.REDIS_URL || "redis://127.0.0.1:6379",
-  {
+export const redis = new Redis(env.REDIS_URL, {
     maxRetriesPerRequest: 2,
-    connectTimeout: 5000,
+    connectTimeout: 10000,
     lazyConnect: true,
-  }
-);
-
+});
 
 redis.on("connect", () => {
     console.log("Redis connected");
