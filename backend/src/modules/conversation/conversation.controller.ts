@@ -75,7 +75,15 @@ export const createConversation = async (c: Context<AuthEnv>) => {
                 members: {
                     select: {
                         userId: true,
-                        joinedAt: true
+                        joinedAt: true,
+                        user: {
+                            select: {
+                                id: true,
+                                name: true,
+                                username: true,
+                                profile: true
+                            }
+                        }
                     }
                 }
             }

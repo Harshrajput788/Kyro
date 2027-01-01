@@ -353,19 +353,19 @@ export const sendVerificationEmail = async (c: Context<AuthEnv>) => {
 };
 
 export const verifyEmail = async (c: Context<AuthEnv>) => {
-    const id = Number(c.get("user").sub);
+    const userId = Number(c.get("user").sub);
 
-    const {code} = await validateRequest(c,verifyEmailSchema);
-    
+    const { code } = await validateRequest(c, verifyEmailSchema);
+
     const user = await prisma.user.findUnique({
-        where: { id },
+        where: { id: userId },
         select: {
             id: true,
             name: true,
             email: true,
             role: true,
-            isVerified: true
-        }
+            isVerified: true,
+        },
     });
 
     if (!user) {
@@ -385,55 +385,55 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
         code
     );
 
-    const status = Number(await redis.eval(
-        `
-        local storedCode = redis.call("GET", KEYS[1])
+    const status = Number(
+        await redis.eval(
+            `
+            local storedCode = redis.call("GET", KEYS[1])
 
-        if not storedCode then
-            return 0
-        end
-
-        local attempts = tonumber(
-            redis.call("GET", KEYS[2]) or "0"
-        )
-
-        if attempts >= 5 then
-            redis.call("DEL", KEYS[1], KEYS[2])
-            return -1
-        end
-
-        if storedCode ~= ARGV[1] then
-
-            local count = redis.call("INCR", KEYS[2])
-            local ttl = redis.call("PTTL", KEYS[1])
-
-            if ttl > 0 then
-                redis.call("PEXPIRE", KEYS[2], ttl)
+            if not storedCode then
+                return 0
             end
 
-            if count >= 5 then
+            local attempts = tonumber(
+                redis.call("GET", KEYS[2]) or "0"
+            )
+
+            if attempts >= 5 then
                 redis.call("DEL", KEYS[1], KEYS[2])
                 return -1
             end
 
-            return 0
-        end
+            if storedCode ~= ARGV[1] then
+                local count = redis.call("INCR", KEYS[2])
+                local ttl = redis.call("PTTL", KEYS[1])
 
-        -- Correct OTP: consume immediately
-        redis.call("DEL", KEYS[1], KEYS[2])
+                if ttl > 0 then
+                    redis.call("PEXPIRE", KEYS[2], ttl)
+                end
 
-        if redis.call("GET", KEYS[3]) == ARGV[1] then
-            redis.call("DEL", KEYS[3])
-        end
+                if count >= 5 then
+                    redis.call("DEL", KEYS[1], KEYS[2])
+                    return -1
+                end
 
-        return 1
-        `,
-        3,
-        otpKey,
-        attemptsKey,
-        cooldownKey,
-        hashedCode
-    ));
+                return 0
+            end
+
+            redis.call("DEL", KEYS[1], KEYS[2])
+
+            if redis.call("GET", KEYS[3]) == ARGV[1] then
+                redis.call("DEL", KEYS[3])
+            end
+
+            return 1
+            `,
+            3,
+            otpKey,
+            attemptsKey,
+            cooldownKey,
+            hashedCode
+        )
+    );
 
     if (status === -1) {
         throw new ApiError(
@@ -452,29 +452,42 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
     const updatedUser = await prisma.user.update({
         where: { id: user.id },
         data: {
-            isVerified: true
+            isVerified: true,
         },
         select: {
             id: true,
             name: true,
             email: true,
             role: true,
-            isVerified: true
-        }
+            isVerified: true,
+        },
     });
 
-    await invalidateUserCache(updatedUser.id)
+    await invalidateUserCache(updatedUser.id);
 
-    const accessToken = await generateAccessToken(updatedUser.id,updatedUser.role,updatedUser.isVerified);
-    const {refreshToken,expiresAt} = await generateRefreshToken(user.id);
+    const accessToken = await generateAccessToken(
+        updatedUser.id,
+        updatedUser.role,
+        updatedUser.isVerified
+    );
 
-    setAuthCookies(c,accessToken,refreshToken,expiresAt);
+    const {
+        refreshToken,
+        expiresAt,
+    } = await generateRefreshToken(updatedUser.id);
+
+    setAuthCookies(
+        c,
+        accessToken,
+        refreshToken,
+        expiresAt
+    );
 
     try {
         await sendEmail({
             to: updatedUser.email,
             subject: "Email Verified Successfully | Kyro",
-            html: emailVerifiedTemplate(updatedUser.name)
+            html: emailVerifiedTemplate(updatedUser.name),
         });
     } catch (error) {
         console.error(
@@ -483,13 +496,16 @@ export const verifyEmail = async (c: Context<AuthEnv>) => {
         );
     }
 
-    return c.json({
-        success: true,
-        message: "Email verified successfully",
-        data: {
-            isVerified: updatedUser.isVerified
-        }
-    }, 200);
+    return c.json(
+        {
+            success: true,
+            message: "Email verified successfully",
+            data: {
+                isVerified: updatedUser.isVerified,
+            },
+        },
+        200
+    );
 };
 
 const hashResetCode = (userId: number, code: string) => {

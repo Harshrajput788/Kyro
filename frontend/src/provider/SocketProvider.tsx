@@ -18,6 +18,11 @@ import {
     clearCall,
 } from "@/store/call/call.slice";
 
+import {
+    playCallSound,
+    stopCallSound,
+} from "@/utils/callSounds";
+
 import type {
     IncomingCall,
     OutgoingCall,
@@ -158,30 +163,36 @@ function SocketProvider({ children }: SocketProviderProps) {
         };
     }, []);
 
-    // WebRTC call signaling events
+    // WebRTC call signaling events and ringtone management
     useEffect(() => {
         const handleIncomingCall = (data: IncomingCall) => {
             dispatch(setIncomingCall(data));
+            playCallSound("INCOMING");
         };
 
         const handleOutgoingCall = (data: OutgoingCall) => {
             dispatch(setCallId(data.callId));
             dispatch(setCallStatus("OUTGOING"));
+            playCallSound("OUTGOING");
         };
 
         const handleCallAccepted = () => {
+            stopCallSound();
             dispatch(setCallStatus("CONNECTING"));
         };
 
         const handleCallRejected = () => {
+            stopCallSound();
             dispatch(clearCall());
         };
 
         const handleCallEnded = () => {
+            stopCallSound();
             dispatch(clearCall());
         };
 
         const handleCallTimeout = () => {
+            stopCallSound();
             console.log("Call timed out. Clearing call UI.");
             dispatch(clearCall());
         };
@@ -190,6 +201,8 @@ function SocketProvider({ children }: SocketProviderProps) {
             code?: string;
             message?: string;
         }) => {
+            stopCallSound();
+
             if (data.code === "CALL_BUSY") {
                 dispatch(clearCall());
             }
@@ -234,6 +247,7 @@ function SocketProvider({ children }: SocketProviderProps) {
 
         const handleDisconnect = (reason: string) => {
             console.log("Socket disconnected:", reason);
+            stopCallSound();
         };
 
         const handleConnectError = (error: Error) => {
@@ -252,6 +266,7 @@ function SocketProvider({ children }: SocketProviderProps) {
             // eslint-disable-next-line react-hooks/set-state-in-effect
             setPresence({});
 
+            stopCallSound();
             dispatch(clearCall());
         }
 
